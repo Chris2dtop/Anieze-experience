@@ -22,6 +22,150 @@ function createGoldenHourSkyDome() {
   );
 }
 
+/**
+ * Procedural museum-grade warm linen/terracotta canvas textures for curated gallery presets
+ * (zero external network latency, blends seamlessly with real photography).
+ */
+function createWarmGalleryCanvasTex(variant = 0) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 680;
+  const ctx = c.getContext('2d');
+
+  const palettes = [
+    { bg: '#dfd3c3', strokes: ['#a85d3b', '#231b17', '#f5ede2', '#c89b6e'] },
+    { bg: '#e6dccf', strokes: ['#7c4a2d', '#c98850', '#1d1714', '#f7f1e8'] },
+    { bg: '#d8cbb8', strokes: ['#3d2b22', '#b96c45', '#efe6d8', '#8d7158'] }
+  ];
+  const pal = palettes[variant % palettes.length];
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, 512, 680);
+
+  // Subtle linen weave
+  ctx.strokeStyle = 'rgba(60,42,30,0.04)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < 680; y += 6) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+  }
+
+  // Organic Parisian abstract architectural forms
+  ctx.save();
+  ctx.fillStyle = pal.strokes[0];
+  ctx.beginPath();
+  ctx.ellipse(210 + (variant * 35) % 90, 260, 155, 220, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = pal.strokes[2];
+  ctx.beginPath();
+  ctx.ellipse(320 - (variant * 25) % 80, 410, 130, 185, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = pal.strokes[1];
+  ctx.lineWidth = 34;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(95, 520 - (variant * 40) % 120);
+  ctx.bezierCurveTo(190, 220, 340, 440, 425, 165);
+  ctx.stroke();
+
+  ctx.fillStyle = pal.strokes[3];
+  ctx.globalAlpha = 0.72;
+  ctx.fillRect(72, 92, 145, 230);
+  ctx.restore();
+
+  // Subtle museum mat border
+  ctx.strokeStyle = 'rgba(255,250,242,0.85)';
+  ctx.lineWidth = 22;
+  ctx.strokeRect(11, 11, 490, 658);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const CURATED_PRESETS = {
+  editorial_mix: {
+    label: 'ANIEZE Editorial & Botanical Gallery',
+    lower: [
+      './assets/products/web/nkisi_front.jpg',
+      './assets/decor/art_olive_botanical.jpg',
+      './assets/products/web/elara_front.jpg',
+      './assets/products/web/jagaban_front.jpg',
+      '__canvas_0__',
+      './assets/products/web/nomad15_front.jpg',
+      './assets/products/web/nomad21_front.jpg',
+      './assets/products/web/shearling_front.jpg',
+      './assets/products/web/nomad23_front.jpg'
+    ],
+    upper: [
+      './assets/decor/art_olive_botanical.jpg',
+      '__canvas_1__',
+      './assets/products/web/nkisi_alt.jpg',
+      '__canvas_2__',
+      './assets/products/web/elara_alt.jpg',
+      './assets/decor/art_olive_botanical.jpg',
+      './assets/products/web/jagaban_alt.jpg',
+      '__canvas_0__',
+      './assets/products/web/arco_front.jpg'
+    ]
+  },
+  product_campaign: {
+    label: 'Full ANIEZE Product Campaign',
+    lower: [
+      './assets/products/web/jagaban_front.jpg',
+      './assets/products/web/nkisi_front.jpg',
+      './assets/products/web/nomad15_front.jpg',
+      './assets/products/web/nomad21_front.jpg',
+      './assets/products/web/nomad23_front.jpg',
+      './assets/products/web/elara_front.jpg',
+      './assets/products/web/shearling_front.jpg',
+      './assets/products/web/arco_front.jpg',
+      './assets/products/web/oro_front.jpg'
+    ],
+    upper: [
+      './assets/products/web/jagaban_alt.jpg',
+      './assets/products/web/nkisi_alt.jpg',
+      './assets/products/web/nomad15_alt.jpg',
+      './assets/products/web/nomad21_alt.jpg',
+      './assets/products/web/nomad23_alt.jpg',
+      './assets/products/web/elara_alt.jpg',
+      './assets/products/web/shearling_alt.jpg',
+      './assets/products/web/arco_alt.jpg',
+      './assets/products/web/zaya_front.jpg'
+    ]
+  },
+  warm_gallery: {
+    label: 'Warm Parisian Fine Art & Botanicals',
+    lower: [
+      '__canvas_0__',
+      './assets/decor/art_olive_botanical.jpg',
+      '__canvas_1__',
+      '__canvas_2__',
+      './assets/decor/art_olive_botanical.jpg',
+      '__canvas_0__',
+      '__canvas_1__',
+      './assets/decor/art_olive_botanical.jpg',
+      '__canvas_2__'
+    ],
+    upper: [
+      './assets/decor/art_olive_botanical.jpg',
+      '__canvas_2__',
+      '__canvas_0__',
+      './assets/decor/art_olive_botanical.jpg',
+      '__canvas_1__',
+      '__canvas_2__',
+      './assets/decor/art_olive_botanical.jpg',
+      '__canvas_0__',
+      '__canvas_1__'
+    ]
+  },
+  bare_architectural: {
+    label: 'Minimal Limestone (No Wall Art)',
+    lower: [],
+    upper: []
+  }
+};
+
 export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculpturalForms }) {
   scene.background = new THREE.Color('#c89874');
   scene.fog = new THREE.FogExp2('#c29472', 0.0115);
@@ -29,21 +173,37 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
 
   scene.add(createGoldenHourSkyDome());
 
+  const texLoader = new THREE.TextureLoader();
+  const texCache = new Map();
+  const canvasTextures = [
+    createWarmGalleryCanvasTex(0),
+    createWarmGalleryCanvasTex(1),
+    createWarmGalleryCanvasTex(2)
+  ];
+
+  function getDecorTexture(src) {
+    if (!src) return null;
+    if (src === '__canvas_0__') return canvasTextures[0];
+    if (src === '__canvas_1__') return canvasTextures[1];
+    if (src === '__canvas_2__') return canvasTextures[2];
+    if (texCache.has(src)) return texCache.get(src);
+    const t = texLoader.load(src);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    texCache.set(src, t);
+    return t;
+  }
+
   const matWater = new THREE.MeshStandardMaterial({
     color: '#1f282e',
     roughness: 0.06,
     metalness: 0.85
   });
-  const matFoliage = new THREE.MeshStandardMaterial({
-    color: '#2e3a28',
-    roughness: 0.78,
-    metalness: 0.02
-  });
   const matWindowGlow = new THREE.MeshStandardMaterial({
     color: '#ffdfad',
     emissive: '#f5a962',
-    emissiveIntensity: 1.6,
-    roughness: 0.2
+    emissiveIntensity: 1.45,
+    roughness: 0.25
   });
   const matSlateRunway = new THREE.MeshStandardMaterial({
     color: '#1b1817',
@@ -51,12 +211,12 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     metalness: 0.28
   });
 
-  function addBox(w, h, d, mat, x, y, z, cast = true, recv = true) {
+  function addBox(w, h, d, mat, x, y, z, cast = true, recv = true, parent = scene) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
     m.castShadow = cast;
     m.receiveShadow = recv;
-    scene.add(m);
+    parent.add(m);
     return m;
   }
 
@@ -74,23 +234,86 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     addBox(1.6, 0.04, 23.6, matWater, side * 3.25, 0.15, -14.0, false, true);
   }
 
+  // Toggleable scene collections (v1.1 Merchant Customization)
+  const upperWallsGroup = new THREE.Group();
+  const lowerWallsGroup = new THREE.Group();
+  const plantersGroup = new THREE.Group();
+  const bustsGroup = new THREE.Group();
+  scene.add(upperWallsGroup, lowerWallsGroup, plantersGroup, bustsGroup);
+
+  const wallSlots = [];
+
   // Haussmann Limestone Arcade Colonnades flanking left & right (x = ±7.8)
   for (const side of [-1, 1]) {
     const wallX = side * 8.6;
+    const sideCode = side < 0 ? 'L' : 'R';
+    const faceRotY = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+
     // Main limestone facade wall
     addBox(0.8, 10.5, 62, mats.matLimestone, wallX, 5.25, -5, true, true);
     // Classic Parisian cornice moldings
     addBox(1.3, 0.35, 62, mats.matLimestone, wallX - side * 0.25, 5.4, -5, true, true);
     addBox(1.5, 0.45, 62, mats.matLimestone, wallX - side * 0.35, 10.4, -5, true, true);
 
-    // Colonnade pilasters & warm glowing arched French windows
+    // Colonnade pilasters & editable Upper + Lower Gallery Wall Slots
+    let bayIdx = 0;
     for (let z = 19; z >= -27; z -= 5.2) {
+      bayIdx += 1;
+      const bayZ = z - 2.6;
       addBox(0.75, 10.2, 0.75, mats.matLimestone, side * 7.75, 5.1, z, true, true);
-      // Bronze-framed upper gallery window with warm golden interior glow
-      addBox(0.18, 3.0, 2.2, mats.matBronze, side * 8.15, 7.6, z - 2.6, false, false);
-      addBox(0.14, 2.75, 1.95, matWindowGlow, side * 8.12, 7.6, z - 2.6, false, false);
-      // Lower arcade shadow recess
-      addBox(0.22, 4.1, 2.8, mats.matDarkWall, side * 8.18, 2.1, z - 2.6, false, true);
+
+      // Upper Bronze Frame + Warm Backing
+      addBox(0.18, 3.0, 2.2, mats.matBronze, side * 8.15, 7.6, bayZ, false, false);
+      addBox(0.14, 2.75, 1.95, matWindowGlow, side * 8.12, 7.6, bayZ, false, false);
+
+      // Upper Editable Artwork Plane (sits cleanly inside bronze bezel)
+      const upperArtMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        emissive: new THREE.Color('#fff5e4'),
+        emissiveIntensity: 0.28,
+        roughness: 0.42,
+        metalness: 0.04
+      });
+      const upperArtMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 2.64), upperArtMat);
+      upperArtMesh.position.set(side * 8.03, 7.6, bayZ);
+      upperArtMesh.rotation.y = faceRotY;
+      upperWallsGroup.add(upperArtMesh);
+      wallSlots.push({
+        id: `upper-${sideCode}${bayIdx}`,
+        label: `Upper ${side < 0 ? 'Left' : 'Right'} 0${bayIdx}`,
+        tier: 'upper',
+        bayIdx: bayIdx - 1,
+        side: sideCode,
+        mesh: upperArtMesh,
+        mat: upperArtMat
+      });
+
+      // Lower Ground-Level Architectural Alcove + Brass Gallery Frame
+      addBox(0.22, 4.1, 2.8, mats.matDarkWall, side * 8.18, 2.1, bayZ, false, true);
+      const lowerFrame = new THREE.Group();
+      addBox(0.10, 3.46, 2.38, mats.matBronze, side * 8.05, 2.25, bayZ, false, false, lowerFrame);
+      const lowerArtMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        emissive: new THREE.Color('#fff4e6'),
+        emissiveIntensity: 0.22,
+        roughness: 0.38,
+        metalness: 0.04
+      });
+      const lowerArtMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.22, 3.30), lowerArtMat);
+      lowerArtMesh.position.set(side * 7.98, 2.25, bayZ);
+      lowerArtMesh.rotation.y = faceRotY;
+      lowerFrame.add(lowerArtMesh);
+      lowerWallsGroup.add(lowerFrame);
+      wallSlots.push({
+        id: `lower-${sideCode}${bayIdx}`,
+        label: `Lower ${side < 0 ? 'Left' : 'Right'} 0${bayIdx}`,
+        tier: 'lower',
+        bayIdx: bayIdx - 1,
+        side: sideCode,
+        mesh: lowerArtMesh,
+        frameGroup: lowerFrame,
+        mat: lowerArtMat
+      });
     }
   }
 
@@ -189,51 +412,161 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
   window.addEventListener('touchstart', () => { if (wallVideo.paused) wallVideo.play().catch(() => {}); }, { passive: true });
   window.addEventListener('pointerdown', () => { if (wallVideo.paused) wallVideo.play().catch(() => {}); }, { passive: true });
 
-  // Sculptural Mediterranean Olive/Cypress Planter Urns lining the courtyard
-  function addPlanter(x, z) {
+  // v1.1 Real-Photo Alpha-Cutout Botanical Planter Urns (replaces CGI dodecahedrons)
+  const oliveTex = texLoader.load('./assets/decor/botanical_olive.png');
+  oliveTex.colorSpace = THREE.SRGBColorSpace;
+  oliveTex.anisotropy = 8;
+
+  const matBotanicalCard = new THREE.MeshStandardMaterial({
+    map: oliveTex,
+    transparent: true,
+    alphaTest: 0.32,
+    side: THREE.DoubleSide,
+    roughness: 0.72,
+    metalness: 0.02,
+    color: new THREE.Color('#fff5e6') // warm golden-hour sunlight tint
+  });
+
+  const botanicalCrowns = [];
+  function addPlanter(x, z, seedIdx) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
+
     const urn = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.34, 0.85, 16), mats.matLimestone);
     urn.position.y = 0.425;
     urn.castShadow = true;
     urn.receiveShadow = true;
     g.add(urn);
+
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.48, 0.08, 16), mats.matBronze);
     rim.position.y = 0.87;
     g.add(rim);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.15, 8), mats.matWarmRib);
-    trunk.position.y = 1.4;
-    g.add(trunk);
-    const puffs = [
-      [0, 2.25, 0, 0.62],
-      [-0.28, 2.05, 0.18, 0.44],
-      [0.30, 2.10, -0.15, 0.46],
-      [0.05, 2.68, 0.05, 0.42]
-    ];
-    puffs.forEach(([px, py, pz, r]) => {
-      const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), matFoliage);
-      leaf.position.set(px, py, pz);
-      leaf.castShadow = true;
-      g.add(leaf);
+
+    // Rich dark soil bed inside the urn
+    const soil = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.43, 0.43, 0.04, 14),
+      new THREE.MeshStandardMaterial({ color: '#2b2018', roughness: 0.95 })
+    );
+    soil.position.y = 0.85;
+    g.add(soil);
+
+    // 3 crossed real-photo botanical alpha cards forming a lush 360-degree silhouette
+    const crown = new THREE.Group();
+    crown.position.y = 1.68;
+    const planeGeo = new THREE.PlaneGeometry(1.75, 1.92);
+    const angles = [0, Math.PI / 3, (2 * Math.PI) / 3];
+    angles.forEach((ang, ai) => {
+      const card = new THREE.Mesh(planeGeo, matBotanicalCard);
+      card.rotation.y = ang + seedIdx * 0.45;
+      card.rotation.z = (ai - 1) * 0.05;
+      card.position.y = ai * 0.04;
+      card.castShadow = false;
+      crown.add(card);
     });
-    scene.add(g);
+    const sc = 0.94 + (seedIdx % 3) * 0.07;
+    crown.scale.set(sc, sc, sc);
+    g.add(crown);
+    botanicalCrowns.push({ crown, phase: seedIdx * 1.1 });
+
+    plantersGroup.add(g);
   }
 
+  let pIdx = 0;
   for (const z of [16.5, 6.0, -5.5, -17.5]) {
-    addPlanter(-6.2, z);
-    addPlanter(6.2, z);
+    addPlanter(-6.2, z, pIdx++);
+    addPlanter(6.2, z, pIdx++);
   }
 
   // Blender-sculpted ANIEZE Couture Busts flanking entrance & golden-hour finale
-  loadCoutureBusts(scene, gltfLoader, [
+  loadCoutureBusts(bustsGroup, gltfLoader, [
     { x: -4.7, z: 15.2, rotY: 0.45, dark: false },
     { x: 4.7,  z: 15.2, rotY: -0.45, dark: false },
     { x: -4.3, z: -21.8, rotY: 0.5, dark: true },
     { x: 4.3,  z: -21.8, rotY: -0.5, dark: true }
   ], mats, sculpturalForms);
 
+  // Merchant Wall Gallery & Collection State Manager
+  const decorState = {
+    preset: 'editorial_mix',
+    customSlots: {},
+    collections: {
+      upperWalls: true,
+      lowerWalls: true,
+      planters: true,
+      busts: true
+    }
+  };
+
+  function applySlotTexture(slot, src) {
+    if (!src) {
+      slot.mesh.visible = false;
+      if (slot.frameGroup) slot.frameGroup.visible = false;
+      return;
+    }
+    const tex = getDecorTexture(src);
+    slot.mat.map = tex;
+    slot.mat.emissiveMap = tex;
+    slot.mat.needsUpdate = true;
+    slot.mesh.visible = true;
+    if (slot.frameGroup) slot.frameGroup.visible = true;
+  }
+
+  function applyPreset(presetKey) {
+    const preset = CURATED_PRESETS[presetKey] || CURATED_PRESETS.editorial_mix;
+    decorState.preset = presetKey;
+    wallSlots.forEach((slot) => {
+      const custom = decorState.customSlots[slot.id];
+      if (custom !== undefined) {
+        applySlotTexture(slot, custom);
+        return;
+      }
+      const list = slot.tier === 'upper' ? preset.upper : preset.lower;
+      const offset = slot.side === 'R' ? 3 : 0;
+      const src = list.length ? list[(slot.bayIdx + offset) % list.length] : null;
+      applySlotTexture(slot, src);
+    });
+  }
+
+  function setSlotImage(slotId, imageUrl) {
+    const slot = wallSlots.find((s) => s.id === slotId);
+    if (!slot) return;
+    if (!imageUrl) {
+      decorState.customSlots[slotId] = null;
+      applySlotTexture(slot, null);
+    } else {
+      decorState.customSlots[slotId] = imageUrl;
+      applySlotTexture(slot, imageUrl);
+    }
+  }
+
+  function setCollectionVisible(key, visible) {
+    decorState.collections[key] = Boolean(visible);
+    if (key === 'upperWalls') upperWallsGroup.visible = Boolean(visible);
+    if (key === 'lowerWalls') lowerWallsGroup.visible = Boolean(visible);
+    if (key === 'planters') plantersGroup.visible = Boolean(visible);
+    if (key === 'busts') bustsGroup.visible = Boolean(visible);
+  }
+
+  // Load persisted merchant decor preferences if present, else default editorial mix
+  const DECOR_STORAGE_KEY = 'atelier_courtyard_decor_v1';
+  try {
+    const saved = JSON.parse(localStorage.getItem(DECOR_STORAGE_KEY) || 'null');
+    if (saved) {
+      if (saved.customSlots) decorState.customSlots = saved.customSlots;
+      if (saved.preset && CURATED_PRESETS[saved.preset]) decorState.preset = saved.preset;
+      if (saved.collections) {
+        Object.entries(saved.collections).forEach(([k, v]) => setCollectionVisible(k, v));
+      }
+    }
+  } catch {}
+  applyPreset(decorState.preset);
+
+  function saveDecorLocal() {
+    try { localStorage.setItem(DECOR_STORAGE_KEY, JSON.stringify(decorState)); } catch {}
+  }
+
   // Golden-hour outdoor lighting
-  scene.add(new THREE.HemisphereLight('#ffe0bc', '#564336', 0.82));
+  scene.add(new THREE.HemisphereLight('#ffe0bc', '#564336', 0.86));
   const shadowRes = isMobile ? 1024 : 2048;
 
   const goldenSun = new THREE.DirectionalLight('#ffbe7d', 2.9);
@@ -278,6 +611,24 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     productOverrides: {
       'elara-trench': { position: [4.2, 0, -20.5], rotationY: -0.52 }
     },
+    decor: {
+      presets: Object.entries(CURATED_PRESETS).map(([id, p]) => ({ id, label: p.label })),
+      slots: wallSlots.map((s) => ({ id: s.id, label: s.label, tier: s.tier })),
+      getState: () => ({ ...decorState, collections: { ...decorState.collections } }),
+      applyPreset: (key) => {
+        decorState.customSlots = {};
+        applyPreset(key);
+        saveDecorLocal();
+      },
+      setSlotImage: (slotId, url) => {
+        setSlotImage(slotId, url);
+        saveDecorLocal();
+      },
+      setCollectionVisible: (key, vis) => {
+        setCollectionVisible(key, vis);
+        saveDecorLocal();
+      }
+    },
     beatPulse(beatKick, allCollected) {
       mats.matCaramelGlow.emissiveIntensity = 1.8 + beatKick * 1.1;
       mats.matRustGlow.emissiveIntensity = 2.0 + beatKick * 1.2;
@@ -286,6 +637,10 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     ambientUpdate(t) {
       motes.position.y = Math.sin(t * 0.3) * 0.16;
       motes.position.x = Math.cos(t * 0.2) * 0.12;
+      // Gentle golden-hour breeze sway on real-photo botanicals
+      botanicalCrowns.forEach(({ crown, phase }) => {
+        crown.rotation.z = Math.sin(t * 0.85 + phase) * 0.025;
+      });
     },
     unlockAllGlow() {
       heroLight.intensity = 135;

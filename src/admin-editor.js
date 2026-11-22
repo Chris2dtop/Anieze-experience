@@ -18,8 +18,10 @@ export function initAdminEditor({
   camera,
   renderer,
   activeSetId,
+  activeSet,
   activeBrand,
   productNodes,
+  walkerSystem,
   attachVideoToMonolith,
   onVisibilityChanged
 }) {
@@ -43,7 +45,7 @@ export function initAdminEditor({
   const panel = document.createElement('div');
   panel.id = 'admin-editor-panel';
   panel.style.cssText = [
-    'position:fixed', 'top:76px', 'right:16px', 'width:308px', 'max-height:calc(100vh - 130px)',
+    'position:fixed', 'top:76px', 'right:16px', 'width:316px', 'max-height:calc(100vh - 130px)',
     'overflow-y:auto', 'z-index:90', 'background:rgba(16,12,10,0.94)', 'color:#f4f2f3',
     'border:1px solid rgba(207,140,82,0.45)', 'border-radius:14px', 'padding:14px',
     'font-family:"Host Grotesk",system-ui,sans-serif', 'font-size:12.5px',
@@ -74,6 +76,14 @@ export function initAdminEditor({
     `<option value="${id}">${node.prod.index} · ${node.prod.title}</option>`
   ).join('');
 
+  const decorApi = activeSet?.decor || null;
+  const presetOptsHtml = decorApi
+    ? decorApi.presets.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')
+    : '<option value="">Not available on this set</option>';
+  const slotOptsHtml = decorApi
+    ? decorApi.slots.map((s) => `<option value="${s.id}">${s.label}</option>`).join('')
+    : '<option value="">No wall slots on this set</option>';
+
   panel.innerHTML = `
     <div id="adm-drag-handle" title="Drag to move panel" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;cursor:grab;user-select:none;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.08);">
       <strong id="adm-brand-title" style="letter-spacing:0.06em;font-size:11px;text-transform:uppercase;color:#cf8c52;">⋮⋮ ${brandRef.name} · ${activeSetId}</strong>
@@ -85,10 +95,11 @@ export function initAdminEditor({
 
     <div id="adm-auth-box" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,0.12);"></div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-bottom:10px;background:rgba(255,255,255,0.05);padding:3px;border-radius:9px;">
-      <button class="adm-tab" data-tab="layout" type="button" style="padding:5px 4px;border:none;border-radius:7px;background:#cf8c52;color:#120d0a;font-weight:700;font-size:11px;cursor:pointer;">Layout</button>
-      <button class="adm-tab" data-tab="embed" type="button" style="padding:5px 4px;border:none;border-radius:7px;background:transparent;color:#d6cdc6;font-weight:600;font-size:11px;cursor:pointer;">Embed</button>
-      <button class="adm-tab" data-tab="export" type="button" style="padding:5px 4px;border:none;border-radius:7px;background:transparent;color:#d6cdc6;font-weight:600;font-size:11px;cursor:pointer;">Export</button>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;margin-bottom:10px;background:rgba(255,255,255,0.05);padding:3px;border-radius:9px;">
+      <button class="adm-tab" data-tab="layout" type="button" style="padding:5px 2px;border:none;border-radius:7px;background:#cf8c52;color:#120d0a;font-weight:700;font-size:10.5px;cursor:pointer;">Layout</button>
+      <button class="adm-tab" data-tab="decor" type="button" style="padding:5px 2px;border:none;border-radius:7px;background:transparent;color:#d6cdc6;font-weight:600;font-size:10.5px;cursor:pointer;">Decor</button>
+      <button class="adm-tab" data-tab="embed" type="button" style="padding:5px 2px;border:none;border-radius:7px;background:transparent;color:#d6cdc6;font-weight:600;font-size:10.5px;cursor:pointer;">Embed</button>
+      <button class="adm-tab" data-tab="export" type="button" style="padding:5px 2px;border:none;border-radius:7px;background:transparent;color:#d6cdc6;font-weight:600;font-size:10.5px;cursor:pointer;">Export</button>
     </div>
 
     <!-- TAB 1: LAYOUT -->
@@ -131,7 +142,49 @@ export function initAdminEditor({
       </div>
     </div>
 
-    <!-- TAB 2: EMBED & LIVE ANALYTICS -->
+    <!-- TAB 2: WALL GALLERY & SCENE COLLECTIONS (v1.1) -->
+    <div id="adm-pane-decor" style="display:none;">
+      <div style="font-size:11px;color:#cf8c52;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Scene Collections</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:10px;">
+        <label style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.05);padding:6px 7px;border-radius:7px;font-size:11px;cursor:pointer;">
+          <input id="col-lowerWalls" type="checkbox" checked style="accent-color:#cf8c52;"> Lower Wall Art
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.05);padding:6px 7px;border-radius:7px;font-size:11px;cursor:pointer;">
+          <input id="col-upperWalls" type="checkbox" checked style="accent-color:#cf8c52;"> Upper Wall Art
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.05);padding:6px 7px;border-radius:7px;font-size:11px;cursor:pointer;">
+          <input id="col-planters" type="checkbox" checked style="accent-color:#cf8c52;"> Botanicals
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.05);padding:6px 7px;border-radius:7px;font-size:11px;cursor:pointer;">
+          <input id="col-busts" type="checkbox" checked style="accent-color:#cf8c52;"> Couture Busts
+        </label>
+        <label style="grid-column:1 / -1;display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.05);padding:6px 7px;border-radius:7px;font-size:11px;cursor:pointer;">
+          <input id="col-walkers" type="checkbox" checked style="accent-color:#cf8c52;"> Living Walking Shoppers
+        </label>
+      </div>
+
+      <div style="font-size:11px;color:#cf8c52;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:5px;">Merchant Wall Gallery</div>
+      <label style="display:block;font-size:11px;color:#bfb8b2;margin-bottom:4px;">Curated Wall Theme</label>
+      <select id="adm-decor-preset" style="width:100%;padding:7px 8px;border-radius:8px;background:#1e1815;color:#fff;border:1px solid rgba(255,255,255,0.18);margin-bottom:9px;">
+        ${presetOptsHtml}
+      </select>
+
+      <label style="display:block;font-size:11px;color:#bfb8b2;margin-bottom:4px;">Customize Individual Wall Bay</label>
+      <select id="adm-decor-slot" style="width:100%;padding:7px 8px;border-radius:8px;background:#1e1815;color:#fff;border:1px solid rgba(255,255,255,0.18);margin-bottom:6px;">
+        ${slotOptsHtml}
+      </select>
+      <div style="display:flex;gap:6px;margin-bottom:6px;">
+        <button id="adm-decor-upload" type="button" style="flex:1;padding:7px 8px;border:none;border-radius:8px;background:#cf8c52;color:#120d0a;font-weight:700;cursor:pointer;font-size:11px;">Upload Wall Photo</button>
+        <button id="adm-decor-clear" type="button" style="padding:7px 9px;border:1px solid rgba(255,255,255,0.22);border-radius:8px;background:transparent;color:#ffd6d2;cursor:pointer;font-size:11px;">Hide Bay</button>
+        <input id="adm-decor-file" type="file" accept="image/*" style="display:none;" />
+      </div>
+      <div style="display:flex;gap:6px;">
+        <input id="adm-decor-url" type="url" placeholder="Or paste image URL..." style="flex:1;padding:6px 7px;border-radius:7px;background:#1e1815;color:#fff;border:1px solid #3c322c;font-size:11px;">
+        <button id="adm-decor-apply-url" type="button" style="padding:6px 9px;border:1px solid #cf8c52;border-radius:7px;background:rgba(207,140,82,0.2);color:#fff;cursor:pointer;font-size:11px;">Apply</button>
+      </div>
+    </div>
+
+    <!-- TAB 3: EMBED & LIVE ANALYTICS -->
     <div id="adm-pane-embed" style="display:none;">
       <div style="font-size:11px;color:#cf8c52;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Live Showroom Analytics</div>
       <div id="adm-stats-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;">
@@ -146,7 +199,7 @@ export function initAdminEditor({
       <a href="./onboarding.html" style="display:block;text-align:center;padding:8px;border:1px solid rgba(207,140,82,0.5);border-radius:8px;color:#f4e6d8;text-decoration:none;font-weight:600;font-size:11.5px;">+ Onboard New Brand Showroom →</a>
     </div>
 
-    <!-- TAB 3: MARKETING VIDEO EXPORT ENGINE -->
+    <!-- TAB 4: MARKETING VIDEO EXPORT ENGINE -->
     <div id="adm-pane-export" style="display:none;">
       <div style="font-size:11px;color:#cf8c52;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Marketing Export Engine</div>
       <p style="margin:0 0 8px;font-size:11px;color:#bfb8b2;line-height:1.45;">Render cinema-grade 16:9 + 3-part 9:16 TikTok/Reels launch videos directly from this live 3D set.</p>
@@ -168,6 +221,7 @@ export function initAdminEditor({
   const tabBtns = panel.querySelectorAll('.adm-tab');
   const panes = {
     layout: panel.querySelector('#adm-pane-layout'),
+    decor: panel.querySelector('#adm-pane-decor'),
     embed: panel.querySelector('#adm-pane-embed'),
     export: panel.querySelector('#adm-pane-export')
   };
@@ -184,6 +238,61 @@ export function initAdminEditor({
       if (target === 'export') refreshJobs();
     });
   });
+
+  // Wire v1.1 Decor & Collection controls
+  const elPreset = panel.querySelector('#adm-decor-preset');
+  const elSlot = panel.querySelector('#adm-decor-slot');
+  const elDecorFile = panel.querySelector('#adm-decor-file');
+  const elDecorUrl = panel.querySelector('#adm-decor-url');
+
+  if (decorApi) {
+    const st = decorApi.getState();
+    elPreset.value = st.preset;
+    ['upperWalls', 'lowerWalls', 'planters', 'busts'].forEach((colKey) => {
+      const cb = panel.querySelector(`#col-${colKey}`);
+      if (!cb) return;
+      cb.checked = st.collections[colKey] !== false;
+      cb.addEventListener('change', () => {
+        decorApi.setCollectionVisible(colKey, cb.checked);
+        elStatus.textContent = `${colKey}: ${cb.checked ? 'ON' : 'OFF'}`;
+      });
+    });
+    elPreset.addEventListener('change', () => {
+      decorApi.applyPreset(elPreset.value);
+      elStatus.textContent = 'Wall theme updated ✓';
+    });
+    panel.querySelector('#adm-decor-upload').addEventListener('click', () => elDecorFile.click());
+    elDecorFile.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !elSlot.value) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        decorApi.setSlotImage(elSlot.value, reader.result);
+        elStatus.textContent = `Updated ${elSlot.value} ✓`;
+      };
+      reader.readAsDataURL(file);
+    });
+    panel.querySelector('#adm-decor-clear').addEventListener('click', () => {
+      if (!elSlot.value) return;
+      decorApi.setSlotImage(elSlot.value, null);
+      elStatus.textContent = `Hid ${elSlot.value}`;
+    });
+    panel.querySelector('#adm-decor-apply-url').addEventListener('click', () => {
+      const url = elDecorUrl.value.trim();
+      if (!url || !elSlot.value) return;
+      decorApi.setSlotImage(elSlot.value, url);
+      elDecorUrl.value = '';
+      elStatus.textContent = `Updated ${elSlot.value} ✓`;
+    });
+  }
+  const cbWalkers = panel.querySelector('#col-walkers');
+  if (cbWalkers && walkerSystem?.setVisible) {
+    cbWalkers.checked = walkerSystem.isVisible ? walkerSystem.isVisible() : true;
+    cbWalkers.addEventListener('change', () => {
+      walkerSystem.setVisible(cbWalkers.checked);
+      elStatus.textContent = `Walkers: ${cbWalkers.checked ? 'ON' : 'OFF'}`;
+    });
+  }
 
   // Hide / pull-out right-edge toggle
   const btnHide = panel.querySelector('#adm-hide');

@@ -871,9 +871,11 @@ if ((params.get('admin') === '1' || hydratedFromHash || getAdminSession().token)
     camera,
     renderer,
     activeSetId: activeSet.id,
+    activeSet,
     activeBrand,
     productNodes,
     interactables,
+    walkerSystem,
     attachVideoToMonolith,
     onVisibilityChanged: updateProgressUI
   });

@@ -170,9 +170,19 @@ export function createWalkerSystem(scene, activeVideos) {
     })
     .catch(() => {});
 
+  let walkersVisible = true;
   return {
+    setVisible(visible) {
+      walkersVisible = Boolean(visible);
+      walkers.forEach((w) => { w.group.visible = walkersVisible; });
+    },
+    isVisible() {
+      return walkersVisible;
+    },
     update(t, camera) {
       walkers.forEach((w) => {
+        w.group.visible = walkersVisible;
+        if (!walkersVisible) return;
         if (w.videoEl && w.videoEl.paused && w.videoEl.readyState >= 2) {
           w.videoEl.play().catch(() => {});
         }
