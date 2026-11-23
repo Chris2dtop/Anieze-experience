@@ -167,9 +167,9 @@ const CURATED_PRESETS = {
 };
 
 export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculpturalForms }) {
-  scene.background = new THREE.Color('#c89874');
-  scene.fog = new THREE.FogExp2('#c29472', 0.0115);
-  scene.environmentIntensity = 0.55;
+  scene.background = new THREE.Color('#d29a6c');
+  scene.fog = new THREE.FogExp2('#d09b6e', 0.0048);
+  scene.environmentIntensity = 0.65;
 
   scene.add(createGoldenHourSkyDome());
 
@@ -377,9 +377,11 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
   const wideScreenMat = new THREE.MeshStandardMaterial({
     color: '#14100e',
     emissive: new THREE.Color('#ffffff'),
-    emissiveIntensity: 0.72,
-    roughness: 0.28,
-    metalness: 0.05
+    emissiveIntensity: 0.92,
+    roughness: 0.22,
+    metalness: 0.04,
+    fog: false,
+    toneMapped: false
   });
   const wideScreen = new THREE.Mesh(new THREE.PlaneGeometry(wallW, wallH), wideScreenMat);
   wideScreen.position.set(0, wallY, -30.79);
@@ -569,7 +571,7 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
   scene.add(new THREE.HemisphereLight('#ffe0bc', '#564336', 0.86));
   const shadowRes = isMobile ? 1024 : 2048;
 
-  const goldenSun = new THREE.DirectionalLight('#ffbe7d', 2.9);
+  const goldenSun = new THREE.DirectionalLight('#ffbe78', 3.15);
   goldenSun.position.set(16, 18, 12);
   goldenSun.castShadow = true;
   goldenSun.shadow.mapSize.set(shadowRes, shadowRes);

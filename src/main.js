@@ -17,13 +17,14 @@ const CLEAN_SHOT = params.get('clean') === '1';
 const IS_EMBED = window.self !== window.top;
 const IS_MOBILE_UA = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(pointer: coarse)').matches;
 if (IS_RENDER || CLEAN_SHOT) document.body.classList.add('render-mode');
+if (params.get('vertical') === '1') document.body.classList.add('vertical-render');
 
 // Active brand state (overridden live from Supabase `brands` table)
 const activeBrand = {
   id: null,
   slug: BRAND_SLUG,
   name: BRAND_SLUG === 'anieze' ? 'ANIEZE' : BRAND_SLUG.toUpperCase(),
-  tagline: 'Paris · Interactive 3D Atelier',
+  tagline: 'Paris · Interactive Atelier',
   shopUrl: 'https://aniezeshop.com/',
   instagram: '@anieze._',
   logoDark: './assets/brand/logo-black.svg',
@@ -36,7 +37,8 @@ function applyBrandIdentity(brandRow) {
   activeBrand.id = brandRow.id || null;
   activeBrand.slug = brandRow.slug || BRAND_SLUG;
   activeBrand.name = brandRow.name || activeBrand.name;
-  activeBrand.tagline = brandRow.tagline || activeBrand.tagline;
+  const rawTagline = brandRow.tagline || activeBrand.tagline;
+  activeBrand.tagline = activeBrand.slug === 'anieze' ? rawTagline.replace(/\s*3D\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim() : rawTagline;
   activeBrand.shopUrl = brandRow.shop_url || activeBrand.shopUrl;
   activeBrand.instagram = brandRow.instagram_handle || activeBrand.instagram;
   activeBrand.logoDark = brandRow.logo_dark_url || activeBrand.logoDark;
@@ -75,11 +77,11 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
   preserveDrawingBuffer: IS_RENDER || CLEAN_SHOT
 });
-const maxDpr = IS_RENDER ? 1 : (IS_MOBILE_UA ? 1.75 : 2);
+const maxDpr = IS_RENDER ? 2 : (IS_MOBILE_UA ? 1.75 : 2);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.02;
+renderer.toneMappingExposure = 1.08;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -195,7 +197,9 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
     node.frontMat.map = vTex;
     node.frontMat.emissiveMap = vTex;
     node.frontMat.emissive.set('#ffffff');
-    node.frontMat.emissiveIntensity = 0.55;
+    node.frontMat.emissiveIntensity = 0.96;
+    node.frontMat.fog = false;
+    node.frontMat.toneMapped = false;
     node.frontMat.needsUpdate = true;
     node.videoEl = video;
     node.sourceLabel = label;
@@ -262,9 +266,11 @@ ANIEZE_PRODUCTS.forEach((prod, i) => {
     map: frontTex,
     emissiveMap: frontTex,
     emissive: new THREE.Color('#ffffff'),
-    emissiveIntensity: 0.42,
-    roughness: 0.35,
-    metalness: 0.02
+    emissiveIntensity: 0.92,
+    roughness: 0.22,
+    metalness: 0.02,
+    fog: false,
+    toneMapped: false
   });
   const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(frameW, frameH), frontMat);
   frontPlane.position.z = 0.039;
@@ -277,9 +283,11 @@ ANIEZE_PRODUCTS.forEach((prod, i) => {
     map: altTex,
     emissiveMap: altTex,
     emissive: new THREE.Color('#ffffff'),
-    emissiveIntensity: 0.35,
-    roughness: 0.35,
-    metalness: 0.02
+    emissiveIntensity: 0.85,
+    roughness: 0.22,
+    metalness: 0.02,
+    fog: false,
+    toneMapped: false
   });
   const backPlane = new THREE.Mesh(new THREE.PlaneGeometry(frameW, frameH), backMat);
   backPlane.position.z = -0.039;

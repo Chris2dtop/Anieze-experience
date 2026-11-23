@@ -876,20 +876,46 @@ body.tour-active .onboard-hint {
 
 @media (max-aspect-ratio: 3/4) {
   .cinema-overlay {
-    padding: max(68px, calc(env(safe-area-inset-top) + 56px)) 18px max(34px, calc(env(safe-area-inset-bottom) + 22px));
+    padding: max(68px, calc(env(safe-area-inset-top) + 56px)) 20px max(34px, calc(env(safe-area-inset-bottom) + 22px));
   }
-  .cinema-logo { height: 20px; }
+  .cinema-logo { height: 22px; }
   .cinema-zone-badge { padding: 6px 13px; font-size: 12px; }
+  .cinema-bottom {
+    justify-content: center;
+  }
   .cinema-card {
     max-width: 100%;
     width: 100%;
-    padding: 14px 16px;
+    padding: 15px 18px;
     border-radius: 18px;
   }
   .cinema-card-eyebrow { font-size: 12px; }
-  .cinema-card-title { font-size: 19px; }
+  .cinema-card-title { font-size: 20px; }
   .cinema-card-sub { font-size: 13px; }
-  .cinema-endcard img { height: 38px; }
+  .cinema-endcard img { height: 40px; }
   .cinema-endcard .end-sub { font-size: 16px; }
   .cinema-endcard .end-url { font-size: 15px; padding: 10px 24px; }
 }
+
+/* Guarantee centered 9:16 safe-zone framing for ?vertical=1 video exports on any viewport */
+body.vertical-render .cinema-overlay {
+  left: 50%;
+  right: auto;
+  width: min(100vw, 56.25vh);
+  transform: translateX(-50%);
+  padding: 40px 20px 36px;
+}
+body.vertical-render .cinema-bottom {
+  justify-content: center;
+}
+body.vertical-render .cinema-card {
+  width: 100%;
+  max-width: 100%;
+  padding: 15px 18px;
+  border-radius: 18px;
+}
+body.vertical-render .cinema-logo { height: 22px; }
+body.vertical-render .cinema-zone-badge { padding: 6px 13px; font-size: 12px; }
+body.vertical-render .cinema-card-eyebrow { font-size: 12px; }
+body.vertical-render .cinema-card-title { font-size: 20px; }
+body.vertical-render .cinema-card-sub { font-size: 13px; }
