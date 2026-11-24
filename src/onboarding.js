@@ -91,8 +91,12 @@ function renderAuth() {
       elMsg.className = 'status';
       try {
         const res = await adminSignUp(email, pass);
-        elMsg.textContent = res.needsConfirm ? 'Confirmation email sent — click the link then return here.' : 'Account created ✓';
-        renderAuth();
+        if (res.needsConfirm) {
+          elMsg.textContent = `Account created for ${email} ✓ — Check your email to confirm, then click Sign In.`;
+          elMsg.className = 'status';
+        } else {
+          renderAuth();
+        }
       } catch (err) {
         elMsg.textContent = err.message;
         elMsg.className = 'status err';

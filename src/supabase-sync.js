@@ -3,7 +3,7 @@
 
 const PROJECT_REF = 'sfzehgqxnrzwjumzespa';
 const SUPABASE_KEY = 'sb_publishable_IhAJUAhMQVQ8nCyCH0pZOw_Wj6ZYhR-';
-const BASE_URL = ['https:/', '', `${PROJECT_REF}.supabase.co`].join('/');
+const BASE_URL = ['https:', '', `${PROJECT_REF}.supabase.co`].join('/');
 
 let adminToken = sessionStorage.getItem('anieze_admin_jwt') || null;
 let adminEmail = sessionStorage.getItem('anieze_admin_email') || null;
