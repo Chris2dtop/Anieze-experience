@@ -4,10 +4,18 @@ import {
   adminSignOut,
   getAdminSession,
   hydrateSessionFromHash,
+  whenSessionChecked,
+  getLastAuthError,
+  needsNewPassword,
+  requestPasswordReset,
+  setNewPassword,
   createBrandWorkspace
 } from './supabase-sync.js';
+import { escapeHtml, safeExternalUrl, safeMediaUrl } from './safe.js';
 
+// A sign-in link is only trusted once Supabase confirms it; re-render when it is.
 hydrateSessionFromHash();
+whenSessionChecked().then(() => renderAuth());
 
 let selectedSet = 'courtyard';
 let looks = [
@@ -32,11 +40,20 @@ function slugify(str) {
   return (str || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 }
 
-function normalizeUrl(raw) {
+// Links typed by a brand owner. Accepts "https://shop.com/x" or a bare "shop.com/x" (https is
+// added); anything else (javascript:, data:, relative paths) is refused. Returns null if refused.
+// This is a convenience for honest users; the showroom escapes and checks again when it shows them.
+function normalizeLink(raw) {
   const s = (raw || '').trim();
   if (!s) return '';
-  if (s.indexOf('://') !== -1 || s.startsWith('./') || s.startsWith('/')) return s;
-  return ['https:', '', s].join('/');
+  return safeExternalUrl(s, null) || (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith('/') || s.startsWith('.') ? null : safeExternalUrl(`https://${s}`, null));
+}
+
+// Logo: a project asset path ("./assets/...") or a web address; same rules as above otherwise.
+function normalizeMedia(raw) {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  return safeMediaUrl(s, null) || (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith('/') || s.startsWith('.') ? null : safeMediaUrl(`https://${s}`, null));
 }
 
 elName.addEventListener('input', () => {
@@ -44,32 +61,137 @@ elName.addEventListener('input', () => {
 });
 elSlug.addEventListener('input', () => { elSlug.dataset.manual = '1'; });
 
+// 'signin' or 'forgot' while signed out; authNotice is a one-time message shown after a re-render.
+let authView = 'signin';
+let authNotice = '';
+let typedEmail = '';
+const LINK_BUTTON = 'background:none;border:none;padding:0;color:var(--accent);cursor:pointer;font-size:12.5px;text-decoration:underline;';
+
 function renderAuth() {
   const sess = getAdminSession();
   if (sess.token) {
+    const choosePassword = needsNewPassword();
     elAuthArea.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-        <span style="color:#8ee09c;font-weight:600;">● Signed in as ${sess.email}</span>
+        <span style="color:#8ee09c;font-weight:600;">● Signed in as ${escapeHtml(sess.email)}</span>
         <button type="button" class="btn secondary" id="ob-logout" style="padding:7px 14px;font-size:12px;">Sign out</button>
       </div>
+      ${choosePassword ? `
+      <div style="margin-top:14px;">
+        <p style="margin:0 0 10px;">Choose a new password to finish resetting it.</p>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div><label>New password (6+ chars)</label><input id="ob-newpass" type="password" autocomplete="new-password" placeholder="New password" /></div>
+          <div><label>Type it again</label><input id="ob-newpass2" type="password" autocomplete="new-password" placeholder="New password again" /></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn" id="ob-savepass">Save new password</button>
+        </div>
+      </div>` : ''}
+      <span id="ob-auth-msg" class="status" style="display:block;"></span>
     `;
+    const elMsg = elAuthArea.querySelector('#ob-auth-msg');
+    if (authNotice) {
+      elMsg.textContent = authNotice;
+      authNotice = '';
+    }
     elAuthArea.querySelector('#ob-logout').addEventListener('click', () => {
       adminSignOut();
+      authView = 'signin';
       renderAuth();
     });
-  } else {
+    if (choosePassword) {
+      const elSave = elAuthArea.querySelector('#ob-savepass');
+      elSave.addEventListener('click', async () => {
+        const pass = elAuthArea.querySelector('#ob-newpass').value;
+        const again = elAuthArea.querySelector('#ob-newpass2').value;
+        if (pass.length < 6) { elMsg.textContent = 'The new password must be at least 6 characters.'; elMsg.className = 'status err'; return; }
+        if (pass !== again) { elMsg.textContent = 'The two passwords do not match.'; elMsg.className = 'status err'; return; }
+        elSave.disabled = true;
+        elMsg.textContent = 'Saving...';
+        elMsg.className = 'status';
+        try {
+          await setNewPassword(pass);
+          authNotice = 'New password saved ✓. Use it next time you sign in.';
+          renderAuth();
+        } catch (err) {
+          authNotice = '';
+          if (!getAdminSession().token) {
+            authView = 'forgot';
+            authNotice = err.message;
+            renderAuth();
+            return;
+          }
+          elSave.disabled = false;
+          elMsg.textContent = err.message;
+          elMsg.className = 'status err';
+        }
+      });
+    }
+  } else if (authView === 'forgot') {
     elAuthArea.innerHTML = `
-      <div class="grid-2" style="margin-bottom:10px;">
-        <div><label>Work Email</label><input id="ob-email" type="email" placeholder="Work email" /></div>
-        <div><label>Password (6+ chars)</label><input id="ob-pass" type="password" placeholder="Password" /></div>
-      </div>
+      <p style="margin:0 0 10px;">Enter your account email and we'll send you a link to choose a new password.</p>
+      <div style="margin-bottom:10px;"><label>Work Email</label><input id="ob-reset-email" type="email" autocomplete="username" placeholder="Work email" value="${escapeHtml(typedEmail)}" /></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <button type="button" class="btn" id="ob-signin">Sign In</button>
-        <button type="button" class="btn secondary" id="ob-signup">Create Brand Account</button>
+        <button type="button" class="btn" id="ob-send-reset">Send reset link</button>
+        <button type="button" class="btn secondary" id="ob-back-signin">Back to sign in</button>
         <span id="ob-auth-msg" class="status" style="margin-top:0;"></span>
       </div>
     `;
     const elMsg = elAuthArea.querySelector('#ob-auth-msg');
+    if (authNotice) {
+      elMsg.textContent = authNotice;
+      elMsg.className = 'status err';
+      authNotice = '';
+    }
+    elAuthArea.querySelector('#ob-back-signin').addEventListener('click', () => {
+      typedEmail = elAuthArea.querySelector('#ob-reset-email').value.trim();
+      authView = 'signin';
+      renderAuth();
+    });
+    const elSend = elAuthArea.querySelector('#ob-send-reset');
+    elSend.addEventListener('click', async () => {
+      const email = elAuthArea.querySelector('#ob-reset-email').value.trim();
+      typedEmail = email;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { elMsg.textContent = 'Enter the email address of your account.'; elMsg.className = 'status err'; return; }
+      elSend.disabled = true;
+      elMsg.textContent = 'Sending...';
+      elMsg.className = 'status';
+      try {
+        await requestPasswordReset(email);
+        elMsg.textContent = `If an account exists for ${email}, a reset link is on its way. Open it on this computer; it works once.`;
+        elMsg.className = 'status';
+        // Supabase allows one reset email a minute per address; keep the button off until then.
+        setTimeout(() => { elSend.disabled = false; }, 60000);
+      } catch (err) {
+        elSend.disabled = false;
+        elMsg.textContent = err.message;
+        elMsg.className = 'status err';
+      }
+    });
+  } else {
+    elAuthArea.innerHTML = `
+      <div class="grid-2" style="margin-bottom:10px;">
+        <div><label>Work Email</label><input id="ob-email" type="email" autocomplete="username" placeholder="Work email" value="${escapeHtml(typedEmail)}" /></div>
+        <div><label>Password (6+ chars)</label><input id="ob-pass" type="password" autocomplete="current-password" placeholder="Password" /></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn" id="ob-signin">Sign In</button>
+        <button type="button" class="btn secondary" id="ob-signup">Create Brand Account</button>
+        <button type="button" id="ob-forgot" style="${LINK_BUTTON}">Forgot password?</button>
+        <span id="ob-auth-msg" class="status" style="margin-top:0;"></span>
+      </div>
+    `;
+    elAuthArea.querySelector('#ob-forgot').addEventListener('click', () => {
+      typedEmail = elAuthArea.querySelector('#ob-email').value.trim();
+      authView = 'forgot';
+      renderAuth();
+    });
+    const elMsg = elAuthArea.querySelector('#ob-auth-msg');
+    const linkError = getLastAuthError();
+    if (linkError) {
+      elMsg.textContent = `That sign-in link did not work (${linkError}). Sign in below.`;
+      elMsg.className = 'status err';
+    }
     elAuthArea.querySelector('#ob-signin').addEventListener('click', async () => {
       const email = elAuthArea.querySelector('#ob-email').value.trim();
       const pass = elAuthArea.querySelector('#ob-pass').value;
@@ -116,8 +238,8 @@ document.querySelectorAll('.set-card').forEach((card) => {
 function renderLooks() {
   elLooksList.innerHTML = looks.map((item, idx) => `
     <div class="look-row" data-idx="${idx}">
-      <div><label>Look ${idx + 1} Title</label><input data-f="title" value="${item.title.replace(/"/g, '&quot;')}" /></div>
-      <div><label>Price</label><input data-f="price" value="${item.price.replace(/"/g, '&quot;')}" /></div>
+      <div><label>Look ${idx + 1} Title</label><input data-f="title" value="${escapeHtml(item.title)}" /></div>
+      <div><label>Price</label><input data-f="price" value="${escapeHtml(item.price)}" /></div>
       <div>
         <label>CTA Type</label>
         <select data-f="cta_type">
@@ -126,7 +248,7 @@ function renderLooks() {
           <option value="enquire" ${item.cta_type === 'enquire' ? 'selected' : ''}>Runway Enquire</option>
         </select>
       </div>
-      <div><label>Product / Checkout Path</label><input data-f="cta_url" placeholder="Store product link" value="${(item.cta_url || '').replace(/"/g, '&quot;')}" /></div>
+      <div><label>Product / Checkout Path</label><input data-f="cta_url" placeholder="Store product link" value="${escapeHtml(item.cta_url || '')}" /></div>
       <button type="button" class="btn secondary ob-del" data-idx="${idx}" style="padding:10px 12px;">✕</button>
     </div>
   `).join('');
@@ -178,7 +300,18 @@ document.getElementById('ob-publish').addEventListener('click', async () => {
     elStatus.className = 'status err';
     return;
   }
-  const shopUrl = normalizeUrl(elShop.value);
+  const shopUrl = normalizeLink(elShop.value);
+  const logoUrl = normalizeMedia(elLogo.value);
+  const lookLinks = looks.map((l) => normalizeLink(l.cta_url));
+  const badField = shopUrl === null ? 'Shop link'
+    : logoUrl === null ? 'Logo'
+    : lookLinks.findIndex((u) => u === null) !== -1 ? `Look ${lookLinks.findIndex((u) => u === null) + 1} link`
+    : null;
+  if (badField) {
+    elStatus.textContent = `${badField} must be a web address starting with https:// (or a plain domain such as yourbrand.com).`;
+    elStatus.className = 'status err';
+    return;
+  }
   elStatus.textContent = 'Creating multi-tenant brand workspace in Supabase...';
   elStatus.className = 'status';
   try {
@@ -190,13 +323,13 @@ document.getElementById('ob-publish').addEventListener('click', async () => {
       instagram: elIg.value.trim(),
       accent: elAccent.value,
       defaultSet: selectedSet,
-      logoUrl: normalizeUrl(elLogo.value),
+      logoUrl,
       items: looks.map((l, i) => ({
         slug: slugify(l.title) || `look-0${i + 1}`,
         title: l.title,
         price: l.price,
         cta_type: l.cta_type,
-        cta_url: normalizeUrl(l.cta_url) || shopUrl
+        cta_url: lookLinks[i] || shopUrl
       }))
     });
 

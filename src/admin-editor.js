@@ -4,11 +4,14 @@ import {
   adminSignUp,
   adminSignOut,
   getAdminSession,
+  whenSessionChecked,
+  getLastAuthError,
   saveItemTransform,
   fetchBrandAnalytics,
   queueRenderJob,
   fetchRenderJobs
 } from './supabase-sync.js';
+import { escapeHtml, safeMediaUrl } from './safe.js';
 
 /**
  * Multi-Tenant Brand Admin 3D Layout, Embed, Analytics & Marketing Export Studio (?admin=1)
@@ -73,20 +76,20 @@ export function initAdminEditor({
   document.body.appendChild(edgeTab);
 
   const itemsHtml = Array.from(productNodes.entries()).map(([id, node]) =>
-    `<option value="${id}">${node.prod.index} · ${node.prod.title}</option>`
+    `<option value="${escapeHtml(id)}">${escapeHtml(node.prod.index)} · ${escapeHtml(node.prod.title)}</option>`
   ).join('');
 
   const decorApi = activeSet?.decor || null;
   const presetOptsHtml = decorApi
-    ? decorApi.presets.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')
+    ? decorApi.presets.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`).join('')
     : '<option value="">Not available on this set</option>';
   const slotOptsHtml = decorApi
-    ? decorApi.slots.map((s) => `<option value="${s.id}">${s.label}</option>`).join('')
+    ? decorApi.slots.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.label)}</option>`).join('')
     : '<option value="">No wall slots on this set</option>';
 
   panel.innerHTML = `
     <div id="adm-drag-handle" title="Drag to move panel" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;cursor:grab;user-select:none;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.08);">
-      <strong id="adm-brand-title" style="letter-spacing:0.06em;font-size:11px;text-transform:uppercase;color:#cf8c52;">⋮⋮ ${brandRef.name} · ${activeSetId}</strong>
+      <strong id="adm-brand-title" style="letter-spacing:0.06em;font-size:11px;text-transform:uppercase;color:#cf8c52;">⋮⋮ ${escapeHtml(brandRef.name)} · ${escapeHtml(activeSetId)}</strong>
       <div style="display:flex;align-items:center;gap:6px;">
         <span id="adm-status" style="font-size:11px;color:#aaa;">Ready</span>
         <button id="adm-hide" type="button" title="Hide to right edge" style="background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.22);color:#f4f2f3;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:600;cursor:pointer;line-height:1.2;">Hide ›</button>
@@ -278,9 +281,14 @@ export function initAdminEditor({
       elStatus.textContent = `Hid ${elSlot.value}`;
     });
     panel.querySelector('#adm-decor-apply-url').addEventListener('click', () => {
-      const url = elDecorUrl.value.trim();
-      if (!url || !elSlot.value) return;
-      decorApi.setSlotImage(elSlot.value, url);
+      const rawUrl = elDecorUrl.value.trim();
+      if (!rawUrl || !elSlot.value) return;
+      const safeUrl = safeMediaUrl(rawUrl, '');
+      if (!safeUrl) {
+        elStatus.textContent = 'Invalid image URL';
+        return;
+      }
+      decorApi.setSlotImage(elSlot.value, safeUrl);
       elDecorUrl.value = '';
       elStatus.textContent = `Updated ${elSlot.value} ✓`;
     });
@@ -399,7 +407,7 @@ export function initAdminEditor({
     }
     elJobsList.innerHTML = jobs.map((j) =>
       `<div style="padding:5px 7px;margin-bottom:4px;border-radius:6px;background:rgba(255,255,255,0.05);display:flex;justify-content:space-between;">
-        <span>${j.format}</span><strong style="color:#cf8c52;">${j.status}</strong>
+        <span>${escapeHtml(j.format)}</span><strong style="color:#cf8c52;">${escapeHtml(j.status)}</strong>
       </div>`
     ).join('');
   }
@@ -443,7 +451,7 @@ export function initAdminEditor({
     if (sess.token) {
       elAuthBox.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span style="font-size:11px;color:#8ee09c;">● Signed in: ${sess.email}</span>
+          <span style="font-size:11px;color:#8ee09c;">● Signed in: ${escapeHtml(sess.email)}</span>
           <button id="adm-logout" type="button" style="background:none;border:none;color:#cf8c52;cursor:pointer;font-size:11px;">Sign out</button>
         </div>
       `;
@@ -454,7 +462,7 @@ export function initAdminEditor({
     } else {
       elAuthBox.innerHTML = `
         <div style="font-size:11px;color:#d6cdc6;margin-bottom:6px;">Brand Admin Login (or Create Account):</div>
-        <input id="adm-email" type="email" value="aniezechris@gmail.com" placeholder="Admin email" style="width:100%;padding:6px;margin-bottom:5px;border-radius:6px;background:#1e1815;color:#fff;border:1px solid #3c322c;box-sizing:border-box;">
+        <input id="adm-email" type="email" placeholder="Admin email" style="width:100%;padding:6px;margin-bottom:5px;border-radius:6px;background:#1e1815;color:#fff;border:1px solid #3c322c;box-sizing:border-box;">
         <input id="adm-pass" type="password" placeholder="Password (6+ chars)" style="width:100%;padding:6px;margin-bottom:6px;border-radius:6px;background:#1e1815;color:#fff;border:1px solid #3c322c;box-sizing:border-box;">
         <div style="display:flex;gap:6px;">
           <button id="adm-login" type="button" style="flex:1;padding:7px;border:1px solid #cf8c52;border-radius:7px;background:rgba(207,140,82,0.22);color:#fff;font-weight:600;cursor:pointer;">Sign In</button>
@@ -489,6 +497,14 @@ export function initAdminEditor({
     }
   }
   renderAuth();
+  window.addEventListener('atelier:session', renderAuth);
+  whenSessionChecked().then(() => {
+    renderAuth();
+    const authErr = getLastAuthError();
+    if (authErr && !getAdminSession().token) {
+      elStatus.textContent = authErr.slice(0, 32);
+    }
+  });
 
   function selectItem(slug) {
     const node = productNodes.get(slug);

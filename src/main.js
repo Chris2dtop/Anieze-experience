@@ -5,8 +5,9 @@ import { ANIEZE_PRODUCTS } from './products.js';
 import { createSharedMaterials } from './sets/materials.js';
 import { resolveSet, SET_REGISTRY } from './sets/index.js';
 import { createWalkerSystem } from './walkers.js';
-import { fetchBrandContext, hydrateSessionFromHash, getAdminSession, trackShowroomEvent } from './supabase-sync.js';
+import { fetchBrandContext, hydrateSessionFromHash, whenSessionChecked, getAdminSession, trackShowroomEvent } from './supabase-sync.js';
 import { initAdminEditor } from './admin-editor.js';
+import { escapeHtml, safeExternalUrl, safeMediaUrl } from './safe.js';
 
 const params = new URLSearchParams(window.location.search);
 const BRAND_SLUG = (params.get('brand') || 'anieze').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'anieze';
@@ -39,11 +40,13 @@ function applyBrandIdentity(brandRow) {
   activeBrand.name = brandRow.name || activeBrand.name;
   const rawTagline = brandRow.tagline || activeBrand.tagline;
   activeBrand.tagline = activeBrand.slug === 'anieze' ? rawTagline.replace(/\s*3D\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim() : rawTagline;
-  activeBrand.shopUrl = brandRow.shop_url || activeBrand.shopUrl;
+  activeBrand.shopUrl = safeExternalUrl(brandRow.shop_url, activeBrand.shopUrl);
   activeBrand.instagram = brandRow.instagram_handle || activeBrand.instagram;
-  activeBrand.logoDark = brandRow.logo_dark_url || activeBrand.logoDark;
-  activeBrand.logoLight = brandRow.logo_light_url || activeBrand.logoLight;
-  if (brandRow.palette?.accent) activeBrand.accent = brandRow.palette.accent;
+  activeBrand.logoDark = safeMediaUrl(brandRow.logo_dark_url, activeBrand.logoDark);
+  activeBrand.logoLight = safeMediaUrl(brandRow.logo_light_url, activeBrand.logoLight);
+  if (typeof brandRow.palette?.accent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(brandRow.palette.accent.trim())) {
+    activeBrand.accent = brandRow.palette.accent.trim();
+  }
 
   document.title = `${activeBrand.name} — ${activeBrand.tagline}`;
   document.documentElement.style.setProperty('--paint-main', activeBrand.accent);
@@ -633,11 +636,15 @@ function renderLookbookGrid() {
   const visibleProds = getVisibleProducts();
   elModalGrid.innerHTML = visibleProds.map(p => {
     const unlocked = collectedSet.has(p.id);
+    const safeHref = escapeHtml(safeExternalUrl(p.url, activeBrand.shopUrl || '#'));
+    const safeImg = escapeHtml(safeMediaUrl(p.frontImg, ''));
+    const safeTitle = escapeHtml(p.title);
+    const safePrice = escapeHtml(p.price);
     return `
-      <a class="mini-card ${unlocked ? '' : 'locked'}" href="${p.url}" target="_blank" rel="noopener">
-        <img src="${p.frontImg}" alt="${p.title}" />
-        <div class="mini-card-title">${p.title}</div>
-        <div class="mini-card-price">${unlocked ? p.price + ' · Shop →' : 'Undiscovered'}</div>
+      <a class="mini-card ${unlocked ? '' : 'locked'}" href="${safeHref}" target="_blank" rel="noopener">
+        <img src="${safeImg}" alt="${safeTitle}" />
+        <div class="mini-card-title">${safeTitle}</div>
+        <div class="mini-card-price">${unlocked ? safePrice + ' · Shop →' : 'Undiscovered'}</div>
       </a>
     `;
   }).join('');
@@ -706,13 +713,13 @@ function openProductDrawer(id) {
   }
 
   elDrawerIndex.textContent = `Piece ${p.index} · ${p.zone} · ${node.sourceLabel}`;
-  elDrawerImg.src = p.frontImg;
+  elDrawerImg.src = safeMediaUrl(p.frontImg, '');
   elDrawerImg.alt = p.title;
   elDrawerTitle.textContent = p.title;
   elDrawerPrice.textContent = p.price;
   elDrawerMaterial.textContent = p.material;
   elDrawerStory.textContent = p.story;
-  elBtnShop.href = p.url || activeBrand.shopUrl;
+  elBtnShop.href = safeExternalUrl(p.url, activeBrand.shopUrl || '#');
   elBtnShop.textContent = p.ctaLabel || (p.ctaType === 'enquire' ? 'Enquire about this look →' : (p.ctaType === 'edition' ? 'Reserve numbered Edition →' : `Shop on ${activeBrand.name} →`));
 
   const isCol = collectedSet.has(id);
@@ -741,7 +748,7 @@ document.getElementById('angle-toggle').addEventListener('click', () => {
   if (!activeProductId) return;
   const p = productNodes.get(activeProductId).prod;
   showingAltImg = !showingAltImg;
-  elDrawerImg.src = showingAltImg ? p.altImg : p.frontImg;
+  elDrawerImg.src = safeMediaUrl(showingAltImg ? p.altImg : p.frontImg, '');
 });
 
 elBtnCollect.addEventListener('click', () => {
@@ -872,8 +879,8 @@ window.addEventListener('resize', () => {
 // Live Multi-Tenant Supabase Sync + Admin Editor + Deep-Link Hydration
 // ---------------------------------------------------------------------------
 let adminController = null;
-const hydratedFromHash = hydrateSessionFromHash();
-if ((params.get('admin') === '1' || hydratedFromHash || getAdminSession().token) && !IS_RENDER) {
+function ensureAdminEditor() {
+  if (adminController || IS_RENDER) return;
   adminController = initAdminEditor({
     scene,
     camera,
@@ -887,7 +894,18 @@ if ((params.get('admin') === '1' || hydratedFromHash || getAdminSession().token)
     attachVideoToMonolith,
     onVisibilityChanged: updateProgressUI
   });
+  if (activeBrand.id && adminController.refreshFromScene) {
+    adminController.refreshFromScene(activeBrand);
+  }
 }
+
+hydrateSessionFromHash();
+if (params.get('admin') === '1' || getAdminSession().token) {
+  ensureAdminEditor();
+}
+whenSessionChecked().then((sess) => {
+  if (sess && sess.token) ensureAdminEditor();
+});
 
 fetchBrandContext(BRAND_SLUG, activeSet.id).then(({ brand, items, connected }) => {
   window.__supabaseConnected = connected;
@@ -912,8 +930,22 @@ fetchBrandContext(BRAND_SLUG, activeSet.id).then(({ brand, items, connected }) =
       if (row.material) node.prod.material = row.material;
       if (row.story) node.prod.story = row.story;
       if (row.cta_type) node.prod.ctaType = row.cta_type;
-      if (row.cta_url) node.prod.url = row.cta_url;
-      if (row.video_url) attachVideoToMonolith(slug, row.video_url, 'Brand Video');
+      if (row.cta_url) {
+        const safeCta = safeExternalUrl(row.cta_url, '');
+        if (safeCta) node.prod.url = safeCta;
+      }
+      if (row.front_img) {
+        const safeFront = safeMediaUrl(row.front_img, '');
+        if (safeFront) node.prod.frontImg = safeFront;
+      }
+      if (row.alt_img) {
+        const safeAlt = safeMediaUrl(row.alt_img, '');
+        if (safeAlt) node.prod.altImg = safeAlt;
+      }
+      if (row.video_url) {
+        const safeVid = safeMediaUrl(row.video_url, '');
+        if (safeVid) attachVideoToMonolith(slug, safeVid, 'Brand Video');
+      }
     });
     updateProgressUI();
   }

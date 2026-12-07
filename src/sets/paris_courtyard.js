@@ -550,7 +550,7 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
   }
 
   // Load persisted merchant decor preferences if present, else default editorial mix
-  const DECOR_STORAGE_KEY = 'atelier_courtyard_decor_v1';
+  const DECOR_STORAGE_KEY = 'atelier_courtyard_decor_v1'; // gitleaks:allow (storage key name, not a secret)
   try {
     const saved = JSON.parse(localStorage.getItem(DECOR_STORAGE_KEY) || 'null');
     if (saved) {
