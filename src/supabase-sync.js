@@ -299,12 +299,16 @@ export async function fetchBrandContext(brandSlug = 'anieze', setSlug = 'courtya
       brand = rows[0] || null;
     }
 
-    const itemsQuery = brand?.id
-      ? `${BASE_URL}/rest/v1/atelier_items?brand_id=eq.${encodeURIComponent(brand.id)}&set_slug=eq.${encodeURIComponent(setSlug)}&order=sort_order.asc`
-      : `${BASE_URL}/rest/v1/atelier_items?set_slug=eq.${encodeURIComponent(setSlug)}&order=sort_order.asc`;
+    // No brand row (unknown or unpublished slug, or the request failed): load no items at all. A query
+    // without the brand filter would return every brand's items for this set, and the showroom would
+    // show them, or let them replace the built-in ANIEZE looks.
+    if (!brand?.id) return { brand: null, items: [], editions: [], connected: false };
+
+    const itemsQuery = `${BASE_URL}/rest/v1/atelier_items?brand_id=eq.${encodeURIComponent(brand.id)}&set_slug=eq.${encodeURIComponent(setSlug)}&order=sort_order.asc`;
 
     const itemsRes = await fetchWithAutoFallback(itemsQuery);
-    const items = itemsRes.ok ? await itemsRes.json() : [];
+    // A second check: keep only this brand's rows, whatever the database rules return.
+    const items = itemsRes.ok ? (await itemsRes.json()).filter((r) => !r?.brand_id || r.brand_id === brand.id) : [];
     return { brand, items, editions: [], connected: itemsRes.ok };
   } catch {
     return { brand: null, items: [], editions: [], connected: false };
