@@ -1,0 +1,38 @@
+{
+  "version": "1.2",
+  "license_note": "Wellcome Collection CC-BY-4.0 botanical plates and Wikimedia Commons CC-BY-SA-4.0 Paris Palais-Royal architecture",
+  "botanicals": [
+    {
+      "id": "olive_branch",
+      "label": "Mediterranean Olive Branch",
+      "src": "./assets/decor/botanical_olive.png",
+      "alphaTest": 0.32
+    },
+    {
+      "id": "crimson_rose_hibiscus",
+      "label": "Botanical Rose & Foliage",
+      "src": "./assets/decor/botanical_rose.png",
+      "alphaTest": 0.32
+    }
+  ],
+  "wall_art": [
+    {
+      "id": "art_olive_botanical",
+      "label": "Olive Botanical Plate (Wellcome)",
+      "src": "./assets/decor/art_olive_botanical.jpg",
+      "category": "botanical"
+    },
+    {
+      "id": "art_rose_botanical",
+      "label": "Botanical Rose Plate (Wellcome)",
+      "src": "./assets/decor/art_rose_botanical.jpg",
+      "category": "botanical"
+    },
+    {
+      "id": "art_paris_lantern",
+      "label": "Palais-Royal Lantern, Paris",
+      "src": "./assets/decor/art_paris_lantern.jpg",
+      "category": "architecture"
+    }
+  ]
+}

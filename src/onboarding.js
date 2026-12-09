@@ -31,10 +31,61 @@ const elTagline = document.getElementById('ob-tagline');
 const elShop = document.getElementById('ob-shop');
 const elIg = document.getElementById('ob-ig');
 const elAccent = document.getElementById('ob-accent');
+const elBg = document.getElementById('ob-bg');
+const elInk = document.getElementById('ob-ink');
 const elLogo = document.getElementById('ob-logo');
 const elLooksList = document.getElementById('ob-looks-list');
 const elStatus = document.getElementById('ob-status');
 const elLaunchBox = document.getElementById('ob-launch-box');
+
+const HEX6_RE = /^#[0-9a-fA-F]{6}$/;
+const DEFAULT_PALETTE = { accent: '#c8a97e', bg: '#121316', ink: '#f5f5f3' };
+
+function validHex6(val, fallback) {
+  const s = typeof val === 'string' ? val.trim() : '';
+  return HEX6_RE.test(s) ? s.toLowerCase() : fallback;
+}
+
+function getPaletteSelection() {
+  return {
+    accent: validHex6(elAccent?.value, DEFAULT_PALETTE.accent),
+    bg: validHex6(elBg?.value, DEFAULT_PALETTE.bg),
+    ink: validHex6(elInk?.value, DEFAULT_PALETTE.ink)
+  };
+}
+
+function updatePalettePreview() {
+  const { accent, bg, ink } = getPaletteSelection();
+  const elHexAccent = document.getElementById('ob-accent-hex');
+  const elHexBg = document.getElementById('ob-bg-hex');
+  const elHexInk = document.getElementById('ob-ink-hex');
+  const elPreview = document.getElementById('ob-palette-preview');
+  const elEyebrow = document.getElementById('ob-preview-eyebrow');
+  const elSwatch = document.getElementById('ob-preview-swatch');
+  const elPill = document.getElementById('ob-preview-pill');
+  if (elHexAccent) elHexAccent.textContent = accent;
+  if (elHexBg) elHexBg.textContent = bg;
+  if (elHexInk) elHexInk.textContent = ink;
+  if (elPreview) {
+    elPreview.style.background = bg;
+    elPreview.style.color = ink;
+    elPreview.style.borderColor = accent;
+  }
+  if (elEyebrow) elEyebrow.style.color = accent;
+  if (elSwatch) elSwatch.style.background = accent;
+  if (elPill) {
+    elPill.style.background = ink;
+    elPill.style.color = bg;
+    elPill.style.borderColor = accent;
+  }
+}
+
+[elAccent, elBg, elInk].forEach((inp) => {
+  if (!inp) return;
+  inp.addEventListener('input', updatePalettePreview);
+  inp.addEventListener('change', updatePalettePreview);
+});
+updatePalettePreview();
 
 function slugify(str) {
   return (str || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
@@ -312,6 +363,12 @@ document.getElementById('ob-publish').addEventListener('click', async () => {
     elStatus.className = 'status err';
     return;
   }
+  const { accent, bg, ink } = getPaletteSelection();
+  if (!HEX6_RE.test((elAccent?.value || '').trim()) || !HEX6_RE.test((elBg?.value || '').trim()) || !HEX6_RE.test((elInk?.value || '').trim())) {
+    elStatus.textContent = 'Palette colors must be valid 6-digit hex codes (e.g., #c8a97e).';
+    elStatus.className = 'status err';
+    return;
+  }
   elStatus.textContent = 'Creating multi-tenant brand workspace in Supabase...';
   elStatus.className = 'status';
   try {
@@ -321,7 +378,10 @@ document.getElementById('ob-publish').addEventListener('click', async () => {
       tagline: elTagline.value.trim(),
       shopUrl,
       instagram: elIg.value.trim(),
-      accent: elAccent.value,
+      accent,
+      bg,
+      ink,
+      palette: { accent, bg, ink },
       defaultSet: selectedSet,
       logoUrl,
       items: looks.map((l, i) => ({
@@ -332,6 +392,11 @@ document.getElementById('ob-publish').addEventListener('click', async () => {
         cta_url: lookLinks[i] || shopUrl
       }))
     });
+
+    const resolvedSlug = res?.slug || slug;
+    try {
+      localStorage.setItem('atelier_palette_' + resolvedSlug, JSON.stringify({ accent, bg, ink }));
+    } catch {}
 
     const base = new URL('./index.html', window.location.href).toString();
     const liveUrl = `${base}?brand=${encodeURIComponent(res.slug)}&set=${encodeURIComponent(res.default_set)}`;

@@ -1,9 +1,13 @@
 // Live Multi-Tenant Supabase Sync Client for ANIEZE & White-Label 3D Showrooms
 // Zero external dependencies — works natively on local preview, GitHub Pages, and Vercel.
+import { safeMediaUrl } from './safe.js';
 
 const PROJECT_REF = 'sfzehgqxnrzwjumzespa';
 const SUPABASE_KEY = 'sb_publishable_IhAJUAhMQVQ8nCyCH0pZOw_Wj6ZYhR-'; // gitleaks:allow (publishable key, safe in browsers by design)
 const BASE_URL = ['https:', '', `${PROJECT_REF}.supabase.co`].join('/');
+// ANIEZE's brand row id (public: every showroom request carries it). Used only when the brands request
+// itself fails on the ANIEZE page, so ANIEZE's saved looks still load (see fetchBrandContext).
+const ANIEZE_BRAND_ID = '44a011c0-05d3-4ec9-922d-e4e11a390d81';
 
 function readStore(key) {
   try { return sessionStorage.getItem(key); } catch { return null; }
@@ -39,6 +43,10 @@ function isTestOrLocalPage() {
   }
 }
 const ANALYTICS_OFF = isTestOrLocalPage();
+
+// True once the showroom asked fetchBrandContext to load saved decor (so the admin panel can say whether
+// shoppers will actually see a saved change).
+let decorLoadWired = false;
 
 const SESSION_ID = (() => {
   try {
@@ -288,30 +296,52 @@ async function fetchWithAutoFallback(url) {
 // Fetch multi-tenant brand profile + set items.
 // `editions` stays in the result as an empty list for callers; the showroom never used it, and the
 // table belongs to the separate ANIEZE Editions app (removed 7 Dec 2026, TASKS.md M1.7).
-export async function fetchBrandContext(brandSlug = 'anieze', setSlug = 'courtyard') {
+// v1.2: pass { decor: activeSet.decor, walkers: walkerSystem } as the third argument and the brand's
+// saved decor for this set is loaded and applied before this resolves. Without it, nothing extra is
+// fetched. An older copy of this file simply ignores the third argument, so the page and this file can
+// be updated in either order.
+export async function fetchBrandContext(brandSlug = 'anieze', setSlug = 'courtyard', opts = {}) {
   try {
     let brand = null;
-    const brandRes = await fetchWithAutoFallback(
-      `${BASE_URL}/rest/v1/brands?slug=eq.${encodeURIComponent(brandSlug)}&limit=1`
-    );
-    if (brandRes.ok) {
-      const rows = await brandRes.json();
-      brand = rows[0] || null;
+    let brandRequestFailed = false;
+    try {
+      const brandRes = await fetchWithAutoFallback(
+        `${BASE_URL}/rest/v1/brands?slug=eq.${encodeURIComponent(brandSlug)}&limit=1`
+      );
+      if (brandRes.ok) {
+        const rows = await brandRes.json();
+        brand = rows[0] || null;
+      } else {
+        brandRequestFailed = true;
+      }
+    } catch {
+      brandRequestFailed = true;
     }
 
-    // No brand row (unknown or unpublished slug, or the request failed): load no items at all. A query
-    // without the brand filter would return every brand's items for this set, and the showroom would
-    // show them, or let them replace the built-in ANIEZE looks.
-    if (!brand?.id) return { brand: null, items: [], editions: [], connected: false };
+    // No brand row (unknown or unpublished slug): load no items at all. A query without the brand filter
+    // would return every brand's items for this set (v1.2 audit H1), and the showroom would show them, or
+    // let them replace the built-in ANIEZE looks. One exception: on the ANIEZE page, when only the brands
+    // request failed (a network or server error, not "no such brand"), ANIEZE's saved looks still load,
+    // filtered to ANIEZE's own brand id.
+    const brandId = brand?.id || (brandRequestFailed && brandSlug === 'anieze' ? ANIEZE_BRAND_ID : null);
+    if (!brandId) return { brand: null, items: [], editions: [], connected: false, decor: null };
 
-    const itemsQuery = `${BASE_URL}/rest/v1/atelier_items?brand_id=eq.${encodeURIComponent(brand.id)}&set_slug=eq.${encodeURIComponent(setSlug)}&order=sort_order.asc`;
+    const itemsQuery = `${BASE_URL}/rest/v1/atelier_items?brand_id=eq.${encodeURIComponent(brandId)}&set_slug=eq.${encodeURIComponent(setSlug)}&order=sort_order.asc`;
 
-    const itemsRes = await fetchWithAutoFallback(itemsQuery);
+    const wantsDecor = Boolean(opts && (opts.decor || opts.walkers));
+    if (wantsDecor) decorLoadWired = true;
+    const [itemsRes, decor] = await Promise.all([
+      fetchWithAutoFallback(itemsQuery),
+      wantsDecor ? fetchDecorState(brandId, setSlug) : Promise.resolve(null)
+    ]);
     // A second check: keep only this brand's rows, whatever the database rules return.
-    const items = itemsRes.ok ? (await itemsRes.json()).filter((r) => !r?.brand_id || r.brand_id === brand.id) : [];
-    return { brand, items, editions: [], connected: itemsRes.ok };
+    const items = itemsRes.ok ? (await itemsRes.json()).filter((r) => !r?.brand_id || r.brand_id === brandId) : [];
+    if (decor) {
+      try { applyDecorState({ decor: opts.decor, walkers: opts.walkers }, decor); } catch { /* keep the set's own decor */ }
+    }
+    return { brand, items, editions: [], connected: itemsRes.ok, decor };
   } catch {
-    return { brand: null, items: [], editions: [], connected: false };
+    return { brand: null, items: [], editions: [], connected: false, decor: null };
   }
 }
 
@@ -321,6 +351,10 @@ export async function fetchSetLayout(setSlug, brandSlug = 'anieze') {
 
 export async function saveItemTransform(setSlug, slug, patch, brandId = null) {
   if (!adminToken) throw new Error('Sign in as Brand Admin first to save layout.');
+  // Look names are unique per brand and room (20261208 SQL), so two brands may share one. Without the
+  // brand, an admin's save would move every look with that name, so refuse before sending anything.
+  // Kept under 30 characters: the editor's status line shows no more.
+  if (!brandId) throw new Error('Brand not loaded; not saved.');
   const body = {
     pos_x: Number(patch.pos_x.toFixed(3)),
     pos_y: Number(patch.pos_y.toFixed(3)),
@@ -333,9 +367,8 @@ export async function saveItemTransform(setSlug, slug, patch, brandId = null) {
   if (typeof patch.cta_type === 'string') body.cta_type = patch.cta_type;
   if (typeof patch.cta_url === 'string') body.cta_url = patch.cta_url;
 
-  const brandFilter = brandId ? `&brand_id=eq.${encodeURIComponent(brandId)}` : '';
   const res = await fetch(
-    `${BASE_URL}/rest/v1/atelier_items?set_slug=eq.${encodeURIComponent(setSlug)}&slug=eq.${encodeURIComponent(slug)}${brandFilter}`,
+    `${BASE_URL}/rest/v1/atelier_items?brand_id=eq.${encodeURIComponent(brandId)}&set_slug=eq.${encodeURIComponent(setSlug)}&slug=eq.${encodeURIComponent(slug)}`,
     {
       method: 'PATCH',
       headers: {
@@ -380,7 +413,56 @@ export async function createBrandWorkspace(payload) {
   if (!res.ok) {
     throw new Error(data.message || data.hint || `Workspace creation failed (${res.status})`);
   }
+  // v1.2: the onboarding function stores the accent only, so the full palette (accent, bg, ink) is saved
+  // right after with a member-only update of the new brand row. Never fatal: the workspace exists.
+  const palette = cleanPalette(payload.palette || { accent: payload.accent, bg: payload.bg, ink: payload.ink });
+  data.paletteSaved = false;
+  if (palette && data.brand_id) {
+    try {
+      data.paletteSaved = await updateBrandPalette(data.brand_id, palette);
+    } catch {
+      data.paletteSaved = false;
+    }
+  }
   return data;
+}
+
+// Six-digit only: the showroom appends an alpha pair to the accent ('#rrggbb' + '44'), which turns a
+// three-digit colour into an invalid one and stops a brand's showroom from building (v1.2 audit L1).
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+// The three brand colours, each a #rrggbb string, or null if any is missing or malformed
+// (the same rule the database applies in 20261207_v1_2_decor_palette_audio.sql, Part 2).
+export function cleanPalette(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  for (const key of ['accent', 'bg', 'ink']) {
+    const val = typeof raw[key] === 'string' ? raw[key].trim() : '';
+    if (!HEX_COLOUR.test(val)) return null;
+    out[key] = val;
+  }
+  return out;
+}
+
+// Save a brand's full palette. Only a member of that brand's team can change the row; Supabase answers
+// an outsider's update with no rows, which is reported here as not saved.
+export async function updateBrandPalette(brandId, rawPalette) {
+  if (!adminToken) throw new Error('Sign in as Brand Admin first to save colours.');
+  const palette = cleanPalette(rawPalette);
+  if (!brandId || !palette) throw new Error('Colours must be hex values such as #c8a97e.');
+  const res = await fetch(`${BASE_URL}/rest/v1/brands?id=eq.${encodeURIComponent(brandId)}`, {
+    method: 'PATCH',
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${adminToken}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation'
+    },
+    body: JSON.stringify({ palette, updated_at: new Date().toISOString() })
+  });
+  if (!res.ok) return false;
+  const rows = await res.json().catch(() => []);
+  return Array.isArray(rows) && rows.length === 1;
 }
 
 // Lightweight Showroom Analytics (non-blocking)
@@ -467,4 +549,132 @@ export async function fetchRenderJobs(brandId) {
   } catch {
     return [];
   }
+}
+
+// ---------------------------------------------------------------------------------------------------
+// v1.2 merchant decor: wall gallery, scene collections and walkers, saved per brand and set
+// (table atelier_set_decor, 20261207_v1_2_decor_palette_audio.sql Part 1). Shoppers may read the decor
+// of published brands; only the brand's team may save it. Every value is checked here on the way in
+// and on the way out, because a set applies what it is given.
+// ---------------------------------------------------------------------------------------------------
+const DECOR_TABLE = 'atelier_set_decor';
+const DECOR_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/;
+const DECOR_MAX_SLOTS = 64;
+
+export function decorLoadIsWired() {
+  return decorLoadWired;
+}
+
+// A clean copy of a decor state, or null. With the set's decor API, only its own presets, wall bays
+// and collections are kept; without it, ids must still look like ids. Slot links must pass
+// safeMediaUrl (http(s) or a local assets/ path); null means "bay hidden". Uploaded photos (data:)
+// are dropped and counted in `dropped`, so the caller can say they stay in this browser only.
+export function cleanDecorState(raw, api = null) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const presetIds = api?.presets ? new Set(api.presets.map((p) => p.id)) : null;
+  const slotIds = api?.slots ? new Set(api.slots.map((s) => s.id)) : null;
+  let collectionKeys = null;
+  try {
+    const st = api?.getState?.();
+    if (st?.collections) collectionKeys = new Set(Object.keys(st.collections));
+  } catch { /* fall back to the id rule */ }
+
+  const out = { v: 1 };
+  const dropped = [];
+  if (typeof raw.preset === 'string' && DECOR_ID.test(raw.preset) && (!presetIds || presetIds.has(raw.preset))) {
+    out.preset = raw.preset;
+  }
+  const slotsIn = raw.customSlots && typeof raw.customSlots === 'object' && !Array.isArray(raw.customSlots) ? raw.customSlots : {};
+  const slotsOut = {};
+  let n = 0;
+  for (const [id, value] of Object.entries(slotsIn)) {
+    if (n >= DECOR_MAX_SLOTS) break;
+    if (!DECOR_ID.test(id) || (slotIds && !slotIds.has(id))) continue;
+    if (value === null) { slotsOut[id] = null; n++; continue; }
+    const url = typeof value === 'string' ? safeMediaUrl(value.trim(), '') : '';
+    if (url && url.length <= 1024) { slotsOut[id] = url; n++; }
+    else if (typeof value === 'string' && value.trim()) dropped.push(id);
+  }
+  out.customSlots = slotsOut;
+  const colsIn = raw.collections && typeof raw.collections === 'object' && !Array.isArray(raw.collections) ? raw.collections : {};
+  const colsOut = {};
+  for (const [key, value] of Object.entries(colsIn)) {
+    if (typeof value !== 'boolean' || !DECOR_ID.test(key) || (collectionKeys && !collectionKeys.has(key))) continue;
+    colsOut[key] = value;
+  }
+  out.collections = colsOut;
+  if (typeof raw.walkers === 'boolean') out.walkers = raw.walkers;
+  Object.defineProperty(out, 'dropped', { value: dropped, enumerable: false, writable: true, configurable: true });
+  return out;
+}
+
+// Apply a saved state through the set's own decor API: the theme first (it clears single-bay
+// changes), then each bay, then the collections, then the walkers.
+export function applyDecorState({ decor, walkers } = {}, raw) {
+  const state = cleanDecorState(raw, decor || null);
+  if (!state) return false;
+  if (decor) {
+    if (state.preset && typeof decor.applyPreset === 'function') decor.applyPreset(state.preset);
+    if (typeof decor.setSlotImage === 'function') {
+      for (const [id, url] of Object.entries(state.customSlots)) decor.setSlotImage(id, url);
+    }
+    if (typeof decor.setCollectionVisible === 'function') {
+      for (const [key, visible] of Object.entries(state.collections)) decor.setCollectionVisible(key, visible);
+    }
+  }
+  if (typeof state.walkers === 'boolean' && walkers && typeof walkers.setVisible === 'function') {
+    walkers.setVisible(state.walkers);
+  }
+  return true;
+}
+
+// The saved decor for one brand and set, or null (none saved, table not created yet, or offline).
+export async function fetchDecorState(brandId, setSlug) {
+  if (!brandId || !setSlug) return null;
+  try {
+    const res = await fetchWithAutoFallback(
+      `${BASE_URL}/rest/v1/${DECOR_TABLE}?brand_id=eq.${encodeURIComponent(brandId)}&set_slug=eq.${encodeURIComponent(setSlug)}&select=decor_state&limit=1`
+    );
+    if (!res.ok) return null;
+    const rows = await res.json();
+    const raw = Array.isArray(rows) && rows[0] ? rows[0].decor_state : null;
+    return raw ? cleanDecorState(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Save the decor for one brand and set (insert or update). Resolves to the saved row's state, or
+// throws an Error whose message can be shown to the merchant as it is.
+export async function saveDecorState(brandId, setSlug, rawState, api = null) {
+  if (!adminToken) throw new Error('Sign in as Brand Admin to save decor for shoppers.');
+  if (!brandId) throw new Error('Brand not loaded yet; try again in a moment.');
+  if (!/^[a-z0-9][a-z0-9-]{1,31}$/.test(String(setSlug || ''))) throw new Error('Unknown set.');
+  const state = cleanDecorState(rawState, api);
+  if (!state) throw new Error('Nothing to save.');
+  const res = await fetch(`${BASE_URL}/rest/v1/${DECOR_TABLE}?on_conflict=brand_id,set_slug`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${adminToken}`,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=representation'
+    },
+    body: JSON.stringify([{ brand_id: brandId, set_slug: setSlug, decor_state: state }])
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    if (res.status === 404 || body.code === 'PGRST205' || body.code === '42P01') {
+      throw new Error('Decor saving is not switched on in the database yet.');
+    }
+    if (res.status === 401) throw new Error('Your sign-in has expired; sign in again.');
+    if (res.status === 403 || body.code === '42501') throw new Error('This account is not on this brand\'s team.');
+    if (body.code === '23514') throw new Error('Decor refused: a link is not allowed or the decor is too large.');
+    throw new Error(`Decor save failed (${res.status}).`);
+  }
+  const rows = await res.json().catch(() => []);
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error('Decor was not saved (no row came back).');
+  const saved = cleanDecorState(rows[0].decor_state, api) || state;
+  saved.dropped = state.dropped;
+  return saved;
 }

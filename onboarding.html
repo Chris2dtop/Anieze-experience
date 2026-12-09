@@ -5,42 +5,110 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Launch Your 3D Flagship Showroom — Brand Onboarding</title>
   <link rel="icon" type="image/svg+xml" href="./assets/brand/logo-black.svg" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./assets/vendor/three.module.js",
+        "three/addons/": "./assets/vendor/addons/",
+        "./src/admin-editor.js": "./src/admin-editor.js?v=1.2",
+        "./src/main.js": "./src/main.js?v=1.2",
+        "./src/onboarding.js": "./src/onboarding.js?v=1.2",
+        "./src/products.js": "./src/products.js?v=1.2",
+        "./src/safe.js": "./src/safe.js?v=1.2",
+        "./src/supabase-sync.js": "./src/supabase-sync.js?v=1.2",
+        "./src/walkers.js": "./src/walkers.js?v=1.2",
+        "./src/sets/index.js": "./src/sets/index.js?v=1.2",
+        "./src/sets/materials.js": "./src/sets/materials.js?v=1.2",
+        "./src/sets/paris_atelier.js": "./src/sets/paris_atelier.js?v=1.2",
+        "./src/sets/paris_courtyard.js": "./src/sets/paris_courtyard.js?v=1.2",
+        "./src/sets/paris_streetside.js": "./src/sets/paris_streetside.js?v=1.2"
+      }
+    }
+  </script>
   <style>
     @font-face { font-family: 'Host Grotesk'; src: url('./assets/fonts/HostGrotesk.ttf') format('truetype'); font-weight: 100 900; }
-    :root { --bg: #0f0a08; --card: #191310; --border: rgba(207,140,82,0.32); --accent: #cf8c52; --ink: #f4f2f3; --muted: #b8afa8; }
+    :root {
+      --bg: #101114;
+      --card: #17191d;
+      --surface: #111317;
+      --surface-elevated: #1c1f25;
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --accent: #d4cfc7;
+      --accent-ink: #101114;
+      --ink: #f5f5f3;
+      --muted: #9a9da6;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; background: radial-gradient(circle at top right, #261912 0%, var(--bg) 60%); color: var(--ink); font-family: 'Host Grotesk', system-ui, sans-serif; padding: 28px 18px 64px; }
+    html { background: var(--bg); }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top right, rgba(212, 207, 199, 0.06) 0%, transparent 56%), var(--bg);
+      color: var(--ink);
+      font-family: 'Host Grotesk', system-ui, sans-serif;
+      padding: 28px 18px 64px;
+      -webkit-font-smoothing: antialiased;
+    }
     .shell { max-width: 880px; margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 28px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 28px; }
     .brand-mark { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; font-size: 13px; color: var(--accent); }
-    .back-link { color: var(--muted); text-decoration: none; font-size: 13px; border: 1px solid rgba(255,255,255,0.16); padding: 7px 14px; border-radius: 999px; }
-    .back-link:hover { color: #fff; border-color: var(--accent); }
-    h1 { font-size: clamp(26px, 4vw, 38px); margin: 0 0 8px; line-height: 1.12; letter-spacing: -0.02em; }
+    .back-link { color: var(--muted); text-decoration: none; font-size: 13px; border: 1px solid var(--border-strong); padding: 7px 14px; border-radius: 999px; transition: color 0.15s, border-color 0.15s; }
+    .back-link:hover { color: var(--ink); border-color: var(--accent); }
+    h1 { font-size: clamp(26px, 4vw, 38px); margin: 0 0 8px; line-height: 1.12; letter-spacing: -0.02em; color: var(--ink); }
     .lead { color: var(--muted); margin: 0 0 28px; font-size: 15px; max-width: 640px; line-height: 1.5; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 22px; margin-bottom: 18px; box-shadow: 0 18px 44px rgba(0,0,0,0.35); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 22px; margin-bottom: 18px; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35); }
     .step-badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
-    h2 { margin: 0 0 14px; font-size: 19px; }
+    h2 { margin: 0 0 14px; font-size: 19px; color: var(--ink); }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .palette-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 12px; }
     label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-    input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 10px; background: #120d0a; color: #fff; border: 1px solid rgba(255,255,255,0.16); font-family: inherit; font-size: 13.5px; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--border-strong); font-family: inherit; font-size: 13.5px; }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 18px; border-radius: 10px; border: none; background: var(--accent); color: #120d0a; font-weight: 700; font-size: 13.5px; cursor: pointer; text-decoration: none; }
-    .btn.secondary { background: transparent; color: var(--ink); border: 1px solid rgba(255,255,255,0.22); font-weight: 600; }
+    .color-field { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border-strong); }
+    .color-field input[type="color"] { width: 38px; height: 30px; padding: 0; border: none; border-radius: 6px; background: transparent; cursor: pointer; flex-shrink: 0; }
+    .color-field input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+    .color-field input[type="color"]::-webkit-color-swatch { border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px; }
+    .color-hex { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink); letter-spacing: 0.03em; }
+    .palette-preview {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #121316;
+      color: #f5f5f3;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .palette-preview-meta { display: flex; flex-direction: column; gap: 2px; }
+    .palette-preview-eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.72; }
+    .palette-preview-title { font-size: 13.5px; font-weight: 600; }
+    .palette-preview-actions { display: flex; align-items: center; gap: 8px; }
+    .palette-preview-pill { font-size: 11.5px; font-weight: 700; padding: 6px 12px; border-radius: 999px; border: 1px solid currentColor; }
+    .palette-preview-swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.25); background: #c8a97e; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 18px; border-radius: 10px; border: none; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 13.5px; cursor: pointer; text-decoration: none; transition: opacity 0.15s; }
+    .btn:hover { opacity: 0.92; }
+    .btn.secondary { background: transparent; color: var(--ink); border: 1px solid var(--border-strong); font-weight: 600; }
+    .btn.secondary:hover { border-color: var(--accent); opacity: 1; }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
-    .set-card { border: 2px solid rgba(255,255,255,0.12); border-radius: 14px; overflow: hidden; cursor: pointer; background: #120d0a; transition: border-color 0.2s, transform 0.15s; text-align: left; padding: 0; color: inherit; }
+    .set-card { border: 2px solid var(--border); border-radius: 14px; overflow: hidden; cursor: pointer; background: var(--surface); transition: border-color 0.2s, transform 0.15s; text-align: left; padding: 0; color: inherit; }
     .set-card.active { border-color: var(--accent); transform: translateY(-2px); }
-    .set-card img { width: 100%; height: 152px; object-fit: cover; display: block; background: #1c1512; }
+    .set-card img { width: 100%; height: 152px; object-fit: cover; display: block; background: var(--surface-elevated); }
     .set-meta { padding: 12px 14px; }
-    .set-meta strong { display: block; font-size: 15px; margin-bottom: 3px; }
+    .set-meta strong { display: block; font-size: 15px; margin-bottom: 3px; color: var(--ink); }
     .set-meta span { font-size: 12px; color: var(--muted); }
-    .look-row { display: grid; grid-template-columns: 1.3fr 0.7fr 0.9fr 1.3fr auto; gap: 8px; align-items: end; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .look-row { display: grid; grid-template-columns: 1.3fr 0.7fr 0.9fr 1.3fr auto; gap: 8px; align-items: end; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
     @media (max-width: 720px) { .look-row { grid-template-columns: 1fr 1fr; } }
     .status { font-size: 13px; color: #8ee09c; margin-top: 10px; }
     .status.err { color: #ff8e85; }
-    .launch-box { display: none; border-color: #52c771; background: rgba(24,38,28,0.55); }
+    .launch-box { display: none; border-color: rgba(82, 199, 113, 0.55); background: rgba(24, 38, 28, 0.45); }
     .launch-box.show { display: block; }
-    code.block { display: block; padding: 10px 12px; background: #120d0a; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; font-size: 12px; word-break: break-all; margin: 8px 0 12px; color: #f4e6d8; }
+    code.block { display: block; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; word-break: break-all; margin: 8px 0 12px; color: var(--ink); }
   </style>
 </head>
 <body>
@@ -84,13 +152,42 @@
           <input id="ob-ig" placeholder="@yourbrand" value="" />
         </div>
         <div>
-          <label for="ob-accent">Brand Accent Color</label>
-          <input id="ob-accent" type="color" value="#cf8c52" style="height:40px;padding:4px;" />
+          <label for="ob-logo">Logo Path or CDN URL (SVG or transparent PNG — optional)</label>
+          <input id="ob-logo" placeholder="./assets/brand/logo-black.svg" />
         </div>
       </div>
-      <div style="margin-top:12px;">
-        <label for="ob-logo">Logo Path or CDN URL (SVG or transparent PNG — optional)</label>
-        <input id="ob-logo" placeholder="./assets/brand/logo-black.svg" />
+      <div class="palette-grid">
+        <div>
+          <label for="ob-accent">Brand Accent Color</label>
+          <div class="color-field">
+            <input id="ob-accent" type="color" value="#c8a97e" />
+            <span class="color-hex" id="ob-accent-hex">#c8a97e</span>
+          </div>
+        </div>
+        <div>
+          <label for="ob-bg">Surface / Card Background</label>
+          <div class="color-field">
+            <input id="ob-bg" type="color" value="#121316" />
+            <span class="color-hex" id="ob-bg-hex">#121316</span>
+          </div>
+        </div>
+        <div>
+          <label for="ob-ink">Typography / Ink Color</label>
+          <div class="color-field">
+            <input id="ob-ink" type="color" value="#f5f5f3" />
+            <span class="color-hex" id="ob-ink-hex">#f5f5f3</span>
+          </div>
+        </div>
+      </div>
+      <div class="palette-preview" id="ob-palette-preview" aria-label="Live showroom palette preview">
+        <div class="palette-preview-meta">
+          <span class="palette-preview-eyebrow" id="ob-preview-eyebrow">Live Showroom Palette</span>
+          <span class="palette-preview-title" id="ob-preview-title">Surface · Typography · Accent Preview</span>
+        </div>
+        <div class="palette-preview-actions">
+          <span class="palette-preview-swatch" id="ob-preview-swatch" title="Brand Accent"></span>
+          <span class="palette-preview-pill" id="ob-preview-pill">Enter Showroom</span>
+        </div>
       </div>
     </section>
 
@@ -99,17 +196,24 @@
       <h2>Choose your launch environment</h2>
       <div class="set-grid">
         <button type="button" class="set-card active" data-set="courtyard">
-          <img src="./qc/preview_courtyard_clear_vista.png" alt="Paris Courtyard" onerror="this.style.display='none'" />
+          <img src="./assets/onboarding/courtyard.jpg" alt="Paris Courtyard" onerror="this.style.display='none'" />
           <div class="set-meta">
             <strong>Paris Courtyard (Golden Hour)</strong>
             <span>Sunlit limestone colonnade + 15.2m runway video wall + open sky</span>
           </div>
         </button>
         <button type="button" class="set-card" data-set="atelier">
-          <img src="./qc/preview_atrium.png" alt="Paris Atelier" onerror="this.style.display='none'" />
+          <img src="./assets/onboarding/atelier.jpg" alt="Paris Atelier" onerror="this.style.display='none'" />
           <div class="set-meta">
             <strong>Paris Atelier (Dark Couture Gallery)</strong>
             <span>High-contrast obsidian gallery, bronze plinths &amp; sculptural centerpiece</span>
+          </div>
+        </button>
+        <button type="button" class="set-card" data-set="streetside">
+          <img src="./assets/onboarding/streetside.jpg" alt="Paris Street-Side" onerror="this.style.display='none'" />
+          <div class="set-meta">
+            <strong>Paris Street-Side (Evening Boutique)</strong>
+            <span>Haussmann limestone vitrines, warm brass streetlamps &amp; wet-cobble reflections</span>
           </div>
         </button>
       </div>
@@ -147,6 +251,6 @@
     </section>
   </div>
 
-  <script type="module" src="./src/onboarding.js"></script>
+  <script type="module" src="./src/onboarding.js?v=1.2"></script>
 </body>
 </html>

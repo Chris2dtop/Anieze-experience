@@ -1,5 +1,6 @@
 import { buildParisAtelier } from './paris_atelier.js';
 import { buildParisCourtyard } from './paris_courtyard.js';
+import { buildParisStreetside } from './paris_streetside.js';
 
 export const SET_REGISTRY = {
   atelier: {
@@ -11,6 +12,11 @@ export const SET_REGISTRY = {
     id: 'courtyard',
     label: 'Paris Courtyard',
     build: buildParisCourtyard
+  },
+  streetside: {
+    id: 'streetside',
+    label: 'Paris Street-Side',
+    build: buildParisStreetside
   }
 };
 

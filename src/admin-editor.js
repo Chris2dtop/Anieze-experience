@@ -11,6 +11,9 @@ import {
   queueRenderJob,
   fetchRenderJobs
 } from './supabase-sync.js';
+// v1.2 decor saving. A namespace import, so a cached older supabase-sync.js without these functions
+// leaves this panel (and the showroom that imports it) working instead of failing to load.
+import * as sync from './supabase-sync.js';
 import { escapeHtml, safeMediaUrl } from './safe.js';
 
 /**
@@ -248,6 +251,39 @@ export function initAdminEditor({
   const elDecorFile = panel.querySelector('#adm-decor-file');
   const elDecorUrl = panel.querySelector('#adm-decor-url');
 
+  // v1.2: every decor change is saved for this brand and set (table atelier_set_decor). The message says
+  // where the change lives: this browser only, saved, or saved and shown to shoppers.
+  let decorSaveTimer = null;
+  function collectDecorState() {
+    const st = decorApi ? decorApi.getState() : {};
+    const raw = { preset: st.preset, customSlots: st.customSlots || {}, collections: st.collections || {} };
+    if (walkerSystem?.isVisible) raw.walkers = Boolean(walkerSystem.isVisible());
+    return raw;
+  }
+  function scheduleDecorSave(note) {
+    clearTimeout(decorSaveTimer);
+    if (typeof sync.saveDecorState !== 'function') {
+      elStatus.textContent = `${note} · this browser only`;
+      return;
+    }
+    if (!getAdminSession()?.token) {
+      elStatus.textContent = `${note} · this browser only (sign in to save for shoppers)`;
+      return;
+    }
+    elStatus.textContent = `${note} · saving…`;
+    decorSaveTimer = setTimeout(async () => {
+      try {
+        const saved = await sync.saveDecorState(brandRef.id, activeSetId, collectDecorState(), decorApi);
+        const wired = typeof sync.decorLoadIsWired === 'function' && sync.decorLoadIsWired();
+        let msg = wired ? 'Saved for shoppers ✓' : 'Saved ✓ · shoppers see it after the next site update';
+        if (saved?.dropped?.length) msg += ' · the uploaded photo stays in this browser (paste a link to share it)';
+        elStatus.textContent = msg;
+      } catch (err) {
+        elStatus.textContent = `Not saved: ${String(err?.message || err).slice(0, 80)}`;
+      }
+    }, 700);
+  }
+
   if (decorApi) {
     const st = decorApi.getState();
     elPreset.value = st.preset;
@@ -257,28 +293,35 @@ export function initAdminEditor({
       cb.checked = st.collections[colKey] !== false;
       cb.addEventListener('change', () => {
         decorApi.setCollectionVisible(colKey, cb.checked);
-        elStatus.textContent = `${colKey}: ${cb.checked ? 'ON' : 'OFF'}`;
+        scheduleDecorSave(`${colKey}: ${cb.checked ? 'ON' : 'OFF'}`);
       });
     });
     elPreset.addEventListener('change', () => {
       decorApi.applyPreset(elPreset.value);
-      elStatus.textContent = 'Wall theme updated ✓';
+      scheduleDecorSave('Wall theme updated');
     });
     panel.querySelector('#adm-decor-upload').addEventListener('click', () => elDecorFile.click());
     elDecorFile.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
-      if (!file || !elSlot.value) return;
+      const slotId = elSlot.value;
+      if (!file || !slotId) return;
       const reader = new FileReader();
       reader.onload = () => {
-        decorApi.setSlotImage(elSlot.value, reader.result);
-        elStatus.textContent = `Updated ${elSlot.value} ✓`;
+        decorApi.setSlotImage(slotId, reader.result);
+        // Some sets refuse uploaded (data:) images; say so instead of reporting success.
+        if (decorApi.getState().customSlots?.[slotId] !== reader.result) {
+          elStatus.textContent = 'This set cannot show uploaded photos; paste an image link (https://…) instead';
+          return;
+        }
+        scheduleDecorSave(`Photo on ${slotId} (this browser only)`);
       };
       reader.readAsDataURL(file);
+      elDecorFile.value = '';
     });
     panel.querySelector('#adm-decor-clear').addEventListener('click', () => {
       if (!elSlot.value) return;
       decorApi.setSlotImage(elSlot.value, null);
-      elStatus.textContent = `Hid ${elSlot.value}`;
+      scheduleDecorSave(`Hid ${elSlot.value}`);
     });
     panel.querySelector('#adm-decor-apply-url').addEventListener('click', () => {
       const rawUrl = elDecorUrl.value.trim();
@@ -290,7 +333,7 @@ export function initAdminEditor({
       }
       decorApi.setSlotImage(elSlot.value, safeUrl);
       elDecorUrl.value = '';
-      elStatus.textContent = `Updated ${elSlot.value} ✓`;
+      scheduleDecorSave(`Updated ${elSlot.value}`);
     });
   }
   const cbWalkers = panel.querySelector('#col-walkers');
@@ -298,8 +341,21 @@ export function initAdminEditor({
     cbWalkers.checked = walkerSystem.isVisible ? walkerSystem.isVisible() : true;
     cbWalkers.addEventListener('change', () => {
       walkerSystem.setVisible(cbWalkers.checked);
-      elStatus.textContent = `Walkers: ${cbWalkers.checked ? 'ON' : 'OFF'}`;
+      scheduleDecorSave(`Walkers: ${cbWalkers.checked ? 'ON' : 'OFF'}`);
     });
+  }
+
+  // Saved decor may be applied after this panel opened (it arrives with the brand); show it.
+  function syncDecorControls() {
+    if (decorApi) {
+      const st = decorApi.getState();
+      if (st.preset) elPreset.value = st.preset;
+      ['upperWalls', 'lowerWalls', 'planters', 'busts'].forEach((colKey) => {
+        const cb = panel.querySelector(`#col-${colKey}`);
+        if (cb) cb.checked = st.collections?.[colKey] !== false;
+      });
+    }
+    if (cbWalkers && walkerSystem?.isVisible) cbWalkers.checked = walkerSystem.isVisible();
   }
 
   // Hide / pull-out right-edge toggle
@@ -720,6 +776,7 @@ export function initAdminEditor({
       }
       captureBaselines();
       if (selectedSlug) selectItem(selectedSlug);
+      syncDecorControls();
     }
   };
 }

@@ -718,7 +718,11 @@ body.tour-active .onboard-hint {
   }
 
   .onboard-hint {
-    top: max(106px, calc(env(safe-area-inset-top) + 94px));
+    top: max(146px, calc(env(safe-area-inset-top) + 138px));
+    max-width: calc(100vw - 24px);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.3;
     font-size: 11.5px;
     padding: 7px 14px;
   }
@@ -919,3 +923,372 @@ body.vertical-render .cinema-zone-badge { padding: 6px 13px; font-size: 12px; }
 body.vertical-render .cinema-card-eyebrow { font-size: 12px; }
 body.vertical-render .cinema-card-title { font-size: 20px; }
 body.vertical-render .cinema-card-sub { font-size: 13px; }
+
+/* ============================================================================
+   Multi-Tenant Custom 3-Color Theme (Contract A: --brand-accent / --brand-bg / --brand-ink)
+   Preserves ANIEZE default :root F3 tokens whenever data-tenant-theme != "custom"
+   ============================================================================ */
+html[data-tenant-theme="custom"] {
+  --ground: var(--brand-bg, #121316);
+  --ink: var(--brand-ink, #f5f5f3);
+  --paint-main: var(--brand-accent, #c8a97e);
+  --paint-light: color-mix(in srgb, var(--brand-accent, #c8a97e) 82%, var(--brand-ink, #f5f5f3));
+  --paint-dark: color-mix(in srgb, var(--brand-accent, #c8a97e) 76%, var(--brand-bg, #121316));
+  --fill: color-mix(in srgb, var(--brand-ink, #f5f5f3) 10%, var(--brand-bg, #121316));
+  --fill-hover: color-mix(in srgb, var(--brand-ink, #f5f5f3) 18%, var(--brand-bg, #121316));
+  --press: color-mix(in srgb, var(--brand-ink, #f5f5f3) 84%, var(--brand-bg, #121316));
+  --mute: color-mix(in srgb, var(--brand-ink, #f5f5f3) 70%, var(--brand-bg, #121316));
+  --mute-on-fill: color-mix(in srgb, var(--brand-ink, #f5f5f3) 78%, var(--brand-bg, #121316));
+  --edge: color-mix(in srgb, var(--brand-ink, #f5f5f3) 22%, transparent);
+}
+
+html[data-tenant-theme="custom"] .brand-pill,
+html[data-tenant-theme="custom"] .hud-center,
+html[data-tenant-theme="custom"] .icon-pill,
+html[data-tenant-theme="custom"] .progress-pill {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 92%, transparent);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 14%, transparent);
+}
+
+html[data-tenant-theme="custom"] .brand-pill .tag {
+  color: var(--mute);
+}
+
+html[data-tenant-theme="custom"] .brand-pill .divider {
+  background: var(--edge);
+}
+
+html[data-tenant-theme="custom"] .zone-btn {
+  color: var(--mute-on-fill);
+}
+
+html[data-tenant-theme="custom"] .zone-btn:hover {
+  background: var(--fill);
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .zone-btn.active {
+  background: var(--brand-ink, #f5f5f3);
+  color: var(--brand-bg, #121316);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-accent, #c8a97e) 55%, transparent);
+}
+
+html[data-tenant-theme="custom"] .icon-pill.playing {
+  background: color-mix(in srgb, var(--brand-accent, #c8a97e) 26%, var(--brand-bg, #121316));
+  border-color: var(--brand-accent, #c8a97e);
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .progress-text {
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .progress-bar-track {
+  background: color-mix(in srgb, var(--brand-ink, #f5f5f3) 16%, transparent);
+}
+
+html[data-tenant-theme="custom"] .progress-bar-fill {
+  background: var(--brand-accent, #c8a97e);
+}
+
+html[data-tenant-theme="custom"] .action-pill {
+  background: var(--brand-ink, #f5f5f3);
+  color: var(--brand-bg, #121316);
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #c8a97e) 45%, transparent);
+}
+
+html[data-tenant-theme="custom"] .action-pill:hover {
+  background: color-mix(in srgb, var(--brand-ink, #f5f5f3) 86%, var(--brand-accent, #c8a97e));
+  color: var(--brand-bg, #121316);
+}
+
+html[data-tenant-theme="custom"] .action-pill.secondary {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 92%, transparent);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 16%, transparent);
+}
+
+html[data-tenant-theme="custom"] .action-pill.secondary:hover {
+  background: var(--fill-hover);
+  border-color: var(--brand-accent, #c8a97e);
+}
+
+html[data-tenant-theme="custom"] .controls-hint,
+html[data-tenant-theme="custom"] .mobile-stepper {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 90%, transparent);
+  color: var(--mute-on-fill);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 14%, transparent);
+}
+
+html[data-tenant-theme="custom"] .controls-hint strong,
+html[data-tenant-theme="custom"] .step-label {
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .step-btn {
+  background: var(--brand-ink, #f5f5f3);
+  color: var(--brand-bg, #121316);
+}
+
+html[data-tenant-theme="custom"] .onboard-hint {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 88%, #000);
+  color: var(--brand-ink, #f5f5f3);
+  border-color: color-mix(in srgb, var(--brand-accent, #c8a97e) 50%, transparent);
+}
+
+html[data-tenant-theme="custom"] .product-drawer {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 96%, transparent);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 14%, transparent);
+}
+
+html[data-tenant-theme="custom"] .drawer-grabber {
+  background: color-mix(in srgb, var(--brand-ink, #f5f5f3) 26%, transparent);
+}
+
+html[data-tenant-theme="custom"] .drawer-index {
+  color: var(--brand-accent, #c8a97e);
+}
+
+html[data-tenant-theme="custom"] .drawer-close {
+  background: var(--fill);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 14%, transparent);
+}
+
+html[data-tenant-theme="custom"] .drawer-photo-wrap,
+html[data-tenant-theme="custom"] .drawer-photo-wrap img {
+  background: var(--fill);
+}
+
+html[data-tenant-theme="custom"] .angle-toggle {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 86%, #000);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 22%, transparent);
+}
+
+html[data-tenant-theme="custom"] .drawer-title,
+html[data-tenant-theme="custom"] .drawer-price {
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .drawer-material,
+html[data-tenant-theme="custom"] .drawer-story {
+  color: var(--mute-on-fill);
+}
+
+html[data-tenant-theme="custom"] .btn-collect {
+  background: color-mix(in srgb, var(--brand-accent, #c8a97e) 20%, var(--brand-bg, #121316));
+  color: var(--brand-ink, #f5f5f3);
+  border: 1.5px solid var(--brand-accent, #c8a97e);
+}
+
+html[data-tenant-theme="custom"] .btn-collect:hover {
+  background: color-mix(in srgb, var(--brand-accent, #c8a97e) 32%, var(--brand-bg, #121316));
+}
+
+html[data-tenant-theme="custom"] .btn-collect.collected {
+  background: var(--fill-hover);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid var(--edge);
+}
+
+html[data-tenant-theme="custom"] .btn-shop {
+  background: var(--brand-ink, #f5f5f3);
+  color: var(--brand-bg, #121316);
+}
+
+html[data-tenant-theme="custom"] .btn-shop:hover {
+  background: color-mix(in srgb, var(--brand-ink, #f5f5f3) 86%, var(--brand-accent, #c8a97e));
+}
+
+html[data-tenant-theme="custom"] .modal-card {
+  background: var(--brand-bg, #121316);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 14%, transparent);
+}
+
+html[data-tenant-theme="custom"] .vip-banner {
+  background: color-mix(in srgb, var(--brand-accent, #c8a97e) 14%, var(--brand-bg, #121316));
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #c8a97e) 42%, transparent);
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .mini-card {
+  background: var(--fill);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-ink, #f5f5f3) 10%, transparent);
+}
+
+html[data-tenant-theme="custom"] .mini-card-price {
+  color: var(--brand-accent, #c8a97e);
+}
+
+html[data-tenant-theme="custom"] .cinema-zone-badge {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 92%, transparent);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #c8a97e) 42%, transparent);
+}
+
+html[data-tenant-theme="custom"] .cinema-dot {
+  background: var(--brand-accent, #c8a97e);
+}
+
+html[data-tenant-theme="custom"] .cinema-card {
+  background: color-mix(in srgb, var(--brand-bg, #121316) 94%, transparent);
+  color: var(--brand-ink, #f5f5f3);
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #c8a97e) 36%, transparent);
+}
+
+html[data-tenant-theme="custom"] .cinema-card-eyebrow {
+  color: var(--brand-accent, #c8a97e);
+}
+
+html[data-tenant-theme="custom"] .cinema-card-title {
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .cinema-card-sub {
+  color: var(--mute-on-fill);
+}
+
+html[data-tenant-theme="custom"] .cinema-endcard {
+  background: var(--brand-bg, #121316);
+  color: var(--brand-ink, #f5f5f3);
+}
+
+html[data-tenant-theme="custom"] .cinema-endcard .end-sub {
+  color: var(--mute);
+}
+
+html[data-tenant-theme="custom"] .cinema-endcard .end-url {
+  background: var(--brand-ink, #f5f5f3);
+  color: var(--brand-bg, #121316);
+  border: 1px solid color-mix(in srgb, var(--brand-accent, #c8a97e) 50%, transparent);
+}
+
+html[data-tenant-theme="custom"] .cinema-endcard .end-ig {
+  color: var(--brand-accent, #c8a97e);
+}
+
+/* ============================================================================
+   Neutral Editorial SaaS Skin for Brand Admin Panel (#admin-editor-panel & #admin-edge-tab)
+   Overrides legacy inline warm-brown styles from src/admin-editor.js
+   ============================================================================ */
+#admin-editor-panel {
+  background: rgba(20, 22, 26, 0.96) !important;
+  color: #f5f5f3 !important;
+  border: 1px solid rgba(212, 207, 199, 0.22) !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55) !important;
+}
+
+#admin-edge-tab {
+  background: rgba(20, 22, 26, 0.94) !important;
+  color: #d4cfc7 !important;
+  border: 1px solid rgba(212, 207, 199, 0.34) !important;
+  border-right: none !important;
+}
+
+#admin-editor-panel #adm-brand-title {
+  color: #d4cfc7 !important;
+}
+
+#admin-editor-panel #adm-drag-handle {
+  border-bottom-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+#admin-editor-panel #adm-hide {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  color: #f5f5f3 !important;
+}
+
+#admin-editor-panel .adm-tab {
+  color: #a3a7b0 !important;
+}
+
+#admin-editor-panel .adm-tab:hover {
+  color: #f5f5f3 !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+#admin-editor-panel .adm-tab[style*="cf8c52"],
+#admin-editor-panel .adm-tab[style*="207, 140, 82"] {
+  background: #d4cfc7 !important;
+  color: #14161a !important;
+}
+
+#admin-editor-panel label {
+  color: #a3a7b0 !important;
+}
+
+#admin-editor-panel select,
+#admin-editor-panel input[type="number"],
+#admin-editor-panel input[type="text"],
+#admin-editor-panel input[type="email"],
+#admin-editor-panel input[type="password"],
+#admin-editor-panel input[type="url"],
+#admin-editor-panel textarea,
+#admin-editor-panel code {
+  background: #1a1d23 !important;
+  color: #f5f5f3 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+#admin-editor-panel input[type="range"],
+#admin-editor-panel input[type="checkbox"] {
+  accent-color: #d4cfc7 !important;
+}
+
+#admin-editor-panel #adm-pane-decor > div[style*="cf8c52"],
+#admin-editor-panel #adm-pane-embed > div[style*="cf8c52"],
+#admin-editor-panel #adm-pane-export > div[style*="cf8c52"],
+#admin-editor-panel #adm-jobs-list strong {
+  color: #d4cfc7 !important;
+}
+
+#admin-editor-panel #adm-save,
+#admin-editor-panel #adm-decor-upload,
+#admin-editor-panel #adm-copy-embed,
+#admin-editor-panel #adm-queue-export {
+  background: #d4cfc7 !important;
+  color: #14161a !important;
+  border: none !important;
+}
+
+#admin-editor-panel #adm-login,
+#admin-editor-panel #adm-decor-apply-url,
+#admin-editor-panel #adm-pane-embed a[href="./onboarding.html"] {
+  background: rgba(212, 207, 199, 0.12) !important;
+  border-color: rgba(212, 207, 199, 0.36) !important;
+  color: #f5f5f3 !important;
+}
+
+#admin-editor-panel #adm-logout {
+  color: #d4cfc7 !important;
+}
+
+#admin-editor-panel #adm-drag-mode[aria-pressed="false"] {
+  background: rgba(212, 207, 199, 0.10) !important;
+  border-color: rgba(212, 207, 199, 0.32) !important;
+  color: #f5f5f3 !important;
+}
+
+#admin-editor-panel #adm-drag-mode[aria-pressed="true"] {
+  background: #d4cfc7 !important;
+  border-color: #d4cfc7 !important;
+  color: #14161a !important;
+}
+
+#admin-editor-panel #adm-drag-mode[aria-pressed="true"] #adm-drag-pill {
+  background: #14161a !important;
+}
+
+#admin-editor-panel #adm-reset,
+#admin-editor-panel #adm-copy,
+#admin-editor-panel #adm-swap-video,
+#admin-editor-panel #adm-signup {
+  color: #e4e6eb !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+}

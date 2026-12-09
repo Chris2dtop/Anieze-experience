@@ -1,3 +1,35 @@
+// Canonical architectural layout slots across Zones 0-2 (Atrium, Craft Corridor, Runway Vault)
+export const DEFAULT_LAYOUT_SLOTS = [
+  { position: [-3.6, 0, 10.5], rotationY: 0.42, zone: 'The Atrium', isHero: false },
+  { position: [3.6, 0, 8.2], rotationY: -0.45, zone: 'The Atrium', isHero: false },
+  { position: [-3.4, 0, -1.5], rotationY: 0.55, zone: 'The Craft Corridor', isHero: false },
+  { position: [3.4, 0, -4.5], rotationY: -0.55, zone: 'The Craft Corridor', isHero: false },
+  { position: [-3.5, 0, -16.5], rotationY: 0.48, zone: 'The Runway Vault', isHero: false },
+  { position: [0, 0.25, -24.0], rotationY: 0, zone: 'The Runway Vault', isHero: true }
+];
+
+/**
+ * Returns architectural placement for display screen index `i` of `total`.
+ * Uses the 6 canonical slots first, then generates alternating aisle coordinates for >6 looks.
+ */
+export function getSlotForIndex(i, total = 6) {
+  if (i >= 0 && i < DEFAULT_LAYOUT_SLOTS.length) {
+    const s = DEFAULT_LAYOUT_SLOTS[i];
+    return { position: [...s.position], rotationY: s.rotationY, zone: s.zone, isHero: s.isHero };
+  }
+  const extraIdx = Math.max(0, i - DEFAULT_LAYOUT_SLOTS.length);
+  const side = extraIdx % 2 === 0 ? 1 : -1;
+  const pairIdx = Math.floor(extraIdx / 2);
+  const extraZPool = [-14.5, 3.5, 2.0, -10.5, 14.5, 13.5, -20.0];
+  const z = extraIdx < extraZPool.length
+    ? extraZPool[extraIdx]
+    : Math.max(-21.5, 14.0 - pairIdx * 5.0);
+  const x = side * 3.5;
+  const rotationY = -side * 0.48;
+  const zone = z > 3 ? 'The Atrium' : (z > -10 ? 'The Craft Corridor' : 'The Runway Vault');
+  return { position: [x, 0, z], rotationY, zone, isHero: false };
+}
+
 // Real ANIEZE catalog & NOMAD Paris Runway pieces — https://aniezeshop.com/
 export const ANIEZE_PRODUCTS = [
   {

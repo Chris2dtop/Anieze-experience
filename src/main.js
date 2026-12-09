@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { ANIEZE_PRODUCTS } from './products.js';
+import { ANIEZE_PRODUCTS, DEFAULT_LAYOUT_SLOTS, getSlotForIndex } from './products.js';
 import { createSharedMaterials } from './sets/materials.js';
 import { resolveSet, SET_REGISTRY } from './sets/index.js';
 import { createWalkerSystem } from './walkers.js';
@@ -20,36 +20,109 @@ const IS_MOBILE_UA = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) 
 if (IS_RENDER || CLEAN_SHOT) document.body.classList.add('render-mode');
 if (params.get('vertical') === '1') document.body.classList.add('vertical-render');
 
+const HEX_COLOR_RE = /^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6})$/;
+function validHex(val, fallback = null) {
+  return typeof val === 'string' && HEX_COLOR_RE.test(val.trim()) ? val.trim() : fallback;
+}
+
+function isReservedAniezeLogo(url) {
+  if (typeof url !== 'string' || !url) return false;
+  const pathOnly = url.split(/[?#]/)[0];
+  return /^(?:\.\/|\/)?assets\/brand\//i.test(pathOnly);
+}
+
+function buildBrandWordmarkSvgUrl(name, colorHex) {
+  const label = String(name || 'ATELIER').trim().toUpperCase().slice(0, 32) || 'ATELIER';
+  const fill = validHex(colorHex, '#f5f5f3');
+  const safeText = escapeHtml(label);
+  const w = Math.max(120, Math.ceil(label.length * 22 + 24));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="48" viewBox="0 0 ${w} 48"><text x="4" y="34" fill="${fill}" font-family="Host Grotesk, Helvetica Neue, Arial, sans-serif" font-size="28" font-weight="700" letter-spacing="4">${safeText}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 // Active brand state (overridden live from Supabase `brands` table)
 const activeBrand = {
   id: null,
   slug: BRAND_SLUG,
   name: BRAND_SLUG === 'anieze' ? 'ANIEZE' : BRAND_SLUG.toUpperCase(),
-  tagline: 'Paris · Interactive Atelier',
+  tagline: BRAND_SLUG === 'anieze' ? 'Paris · Interactive Atelier' : 'Interactive Showroom',
   shopUrl: 'https://aniezeshop.com/',
-  instagram: '@anieze._',
-  logoDark: './assets/brand/logo-black.svg',
-  logoLight: './assets/brand/logo-light.svg',
-  accent: '#cf8c52'
+  instagram: BRAND_SLUG === 'anieze' ? '@anieze._' : `@${BRAND_SLUG}`,
+  logoDark: BRAND_SLUG === 'anieze' ? './assets/brand/logo-black.svg' : buildBrandWordmarkSvgUrl(BRAND_SLUG, '#f5f5f3'),
+  logoLight: BRAND_SLUG === 'anieze' ? './assets/brand/logo-light.svg' : buildBrandWordmarkSvgUrl(BRAND_SLUG, '#ffffff'),
+  accent: BRAND_SLUG === 'anieze' ? '#a64a25' : '#c8a97e',
+  bg: BRAND_SLUG === 'anieze' ? '#f4f2f3' : '#121316',
+  ink: BRAND_SLUG === 'anieze' ? '#000000' : '#f5f5f3'
 };
 
 function applyBrandIdentity(brandRow) {
-  if (!brandRow) return;
-  activeBrand.id = brandRow.id || null;
-  activeBrand.slug = brandRow.slug || BRAND_SLUG;
-  activeBrand.name = brandRow.name || activeBrand.name;
-  const rawTagline = brandRow.tagline || activeBrand.tagline;
-  activeBrand.tagline = activeBrand.slug === 'anieze' ? rawTagline.replace(/\s*3D\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim() : rawTagline;
-  activeBrand.shopUrl = safeExternalUrl(brandRow.shop_url, activeBrand.shopUrl);
-  activeBrand.instagram = brandRow.instagram_handle || activeBrand.instagram;
-  activeBrand.logoDark = safeMediaUrl(brandRow.logo_dark_url, activeBrand.logoDark);
-  activeBrand.logoLight = safeMediaUrl(brandRow.logo_light_url, activeBrand.logoLight);
-  if (typeof brandRow.palette?.accent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(brandRow.palette.accent.trim())) {
-    activeBrand.accent = brandRow.palette.accent.trim();
+  if (brandRow) {
+    activeBrand.id = brandRow.id || null;
+    activeBrand.slug = brandRow.slug || BRAND_SLUG;
+    activeBrand.name = brandRow.name || activeBrand.name;
+    const rawTagline = brandRow.tagline || activeBrand.tagline;
+    const sanitized = activeBrand.slug === 'anieze'
+      ? rawTagline.replace(/\s*3D\s*/gi, ' ').replace(/\s{2,}/g, ' ').trim()
+      : rawTagline;
+    activeBrand.tagline = sanitized || (activeBrand.slug === 'anieze' ? 'Paris · Interactive Atelier' : 'Interactive Showroom');
+    activeBrand.shopUrl = safeExternalUrl(brandRow.shop_url, activeBrand.shopUrl);
+    activeBrand.instagram = brandRow.instagram_handle || activeBrand.instagram;
+  }
+
+  const rootStyle = document.documentElement.style;
+  if (activeBrand.slug === 'anieze') {
+    delete document.documentElement.dataset.tenantTheme;
+    rootStyle.removeProperty('--brand-accent');
+    rootStyle.removeProperty('--brand-bg');
+    rootStyle.removeProperty('--brand-ink');
+    rootStyle.setProperty('--ground', '#f4f2f3');
+    rootStyle.setProperty('--ink', '#000000');
+    rootStyle.setProperty('--paint-main', '#a64a25');
+    activeBrand.accent = '#a64a25';
+    activeBrand.bg = '#f4f2f3';
+    activeBrand.ink = '#000000';
+    activeBrand.logoDark = safeMediaUrl(brandRow?.logo_dark_url, './assets/brand/logo-black.svg');
+    activeBrand.logoLight = safeMediaUrl(brandRow?.logo_light_url, './assets/brand/logo-light.svg');
+  } else {
+    const pal = brandRow?.palette || {};
+    let localPal = null;
+    try {
+      localPal = JSON.parse(localStorage.getItem('atelier_palette_' + activeBrand.slug) || 'null');
+    } catch {}
+    const rawBg = typeof pal.bg === 'string' ? pal.bg.trim() : '';
+    const rawInk = typeof pal.ink === 'string' ? pal.ink.trim() : '';
+    const isLegacyDefault = (!rawBg || rawBg.toLowerCase() === '#0f0a08')
+      && (!rawInk || rawInk.toLowerCase() === '#f4f2f3');
+
+    const accent = validHex(pal.accent) || validHex(localPal?.accent) || activeBrand.accent || '#c8a97e';
+    const bg = isLegacyDefault
+      ? (validHex(localPal?.bg) || validHex(rawBg) || '#121316')
+      : (validHex(rawBg) || validHex(localPal?.bg) || '#121316');
+    const ink = isLegacyDefault
+      ? (validHex(localPal?.ink) || validHex(rawInk) || '#f5f5f3')
+      : (validHex(rawInk) || validHex(localPal?.ink) || '#f5f5f3');
+
+    activeBrand.accent = accent;
+    activeBrand.bg = bg;
+    activeBrand.ink = ink;
+
+    const rawDarkLogo = safeMediaUrl(brandRow?.logo_dark_url, '');
+    const rawLightLogo = safeMediaUrl(brandRow?.logo_light_url, '');
+    activeBrand.logoDark = (rawDarkLogo && !isReservedAniezeLogo(rawDarkLogo))
+      ? rawDarkLogo
+      : buildBrandWordmarkSvgUrl(activeBrand.name, activeBrand.ink);
+    activeBrand.logoLight = (rawLightLogo && !isReservedAniezeLogo(rawLightLogo))
+      ? rawLightLogo
+      : buildBrandWordmarkSvgUrl(activeBrand.name, '#ffffff');
+
+    rootStyle.setProperty('--paint-main', accent);
+    rootStyle.setProperty('--brand-accent', accent);
+    rootStyle.setProperty('--brand-bg', bg);
+    rootStyle.setProperty('--brand-ink', ink);
+    document.documentElement.dataset.tenantTheme = 'custom';
   }
 
   document.title = `${activeBrand.name} — ${activeBrand.tagline}`;
-  document.documentElement.style.setProperty('--paint-main', activeBrand.accent);
   const cleanHost = activeBrand.shopUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '');
 
   const elLogoTop = document.getElementById('brand-logo-top');
@@ -64,11 +137,23 @@ function applyBrandIdentity(brandRow) {
   const elEndSub = document.getElementById('endcard-sub');
   const elEndUrl = document.getElementById('endcard-url');
   const elEndIg = document.getElementById('endcard-ig');
+  const elBrandTagEl = document.querySelector('.brand-pill .tag');
+  const elVipEl = document.getElementById('vip-banner');
   if (elShopPill) { elShopPill.href = activeBrand.shopUrl; elShopPill.textContent = cleanHost; }
   if (elModalShop) { elModalShop.href = activeBrand.shopUrl; elModalShop.textContent = `Shop on ${cleanHost}`; }
   if (elEndSub) elEndSub.textContent = activeBrand.tagline;
   if (elEndUrl) elEndUrl.textContent = cleanHost;
   if (elEndIg) elEndIg.textContent = activeBrand.instagram;
+  if (elBrandTagEl && activeBrand.slug !== 'anieze') {
+    elBrandTagEl.textContent = activeBrand.tagline;
+  }
+  if (elVipEl && activeBrand.slug !== 'anieze') {
+    elVipEl.textContent = '';
+    const strong = document.createElement('strong');
+    strong.textContent = `${activeBrand.name} Atelier Pass Unlocked`;
+    elVipEl.appendChild(strong);
+    elVipEl.appendChild(document.createTextNode(' — All curated pieces collected.'));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -147,11 +232,12 @@ document.querySelectorAll('.zone-btn').forEach((btn) => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. Real Product Display Screens (Living Video Screens + Single Source of Truth)
+// 4. Real Product Display Screens (Dynamic Multi-Tenant + Living Video Loops)
 // ---------------------------------------------------------------------------
 const texLoader = new THREE.TextureLoader();
 const interactables = [];
 const productNodes = new Map();
+const activeCatalog = [];
 const activeVideos = [];
 const STORAGE_KEY = `atelier_collected_${BRAND_SLUG}`;
 const collectedSet = new Set((() => {
@@ -159,11 +245,154 @@ const collectedSet = new Set((() => {
 })());
 const walkerSystem = createWalkerSystem(scene, activeVideos);
 
-function loadProductTex(url) {
-  const t = texLoader.load(url);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return t;
+function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return y;
+  let line = '';
+  let lines = 0;
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i];
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, y);
+      y += lineHeight;
+      lines++;
+      line = words[i];
+      if (lines >= maxLines - 1) {
+        let clipped = words.slice(i).join(' ');
+        while (ctx.measureText(clipped).width > maxWidth && clipped.length > 3) {
+          clipped = clipped.slice(0, -4) + '…';
+        }
+        ctx.fillText(clipped, x, y);
+        return y + lineHeight;
+      }
+    } else {
+      line = test;
+    }
+  }
+  if (line) {
+    ctx.fillText(line, x, y);
+    y += lineHeight;
+  }
+  return y;
+}
+
+function createEditorialFallbackCanvas(prod, sideLabel = 'LOOK') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 680;
+  const ctx = canvas.getContext('2d');
+
+  const accent = validHex(prod?.accent) || validHex(activeBrand.accent) || '#c8a97e';
+  const bg = validHex(activeBrand.bg) || '#141216';
+  const ink = validHex(activeBrand.ink) || '#f5f4f0';
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 680);
+  grad.addColorStop(0, bg);
+  grad.addColorStop(1, '#0b0a0c');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 680);
+
+  const glow = ctx.createRadialGradient(390, 150, 10, 390, 150, 260);
+  glow.addColorStop(0, `${accent}44`);
+  glow.addColorStop(1, 'transparent');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 512, 680);
+
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(22, 22, 468, 636);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(32, 32, 448, 616);
+
+  ctx.fillStyle = accent;
+  ctx.font = '700 16px "Host Grotesk", "Helvetica Neue", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(String(activeBrand.name || 'ATELIER').toUpperCase().slice(0, 24), 52, 54);
+
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.65;
+  ctx.textAlign = 'right';
+  ctx.fillText(sideLabel, 460, 54);
+  ctx.globalAlpha = 1;
+
+  const idxText = String(prod?.index || '01').padStart(2, '0');
+  ctx.fillStyle = accent;
+  ctx.font = '700 92px "Host Grotesk", "Helvetica Neue", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(idxText, 50, 118);
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(52, 232, 96, 3);
+
+  ctx.fillStyle = ink;
+  ctx.font = '600 32px "Host Grotesk", "Helvetica Neue", Arial, sans-serif';
+  const nextY = wrapCanvasText(ctx, prod?.title || `Look ${idxText}`, 52, 266, 408, 40, 3);
+
+  if (prod?.price) {
+    ctx.fillStyle = accent;
+    ctx.font = '700 24px "Host Grotesk", "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText(String(prod.price), 52, Math.max(nextY + 18, 410));
+  }
+
+  if (prod?.material) {
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = 0.78;
+    ctx.font = '400 18px "Host Grotesk", "Helvetica Neue", Arial, sans-serif';
+    wrapCanvasText(ctx, prod.material, 52, 540, 408, 25, 3);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(52, 624, 408, 1);
+
+  return canvas;
+}
+
+function createEditorialFallbackTex(prod, sideLabel = 'LOOK') {
+  const tex = new THREE.CanvasTexture(createEditorialFallbackCanvas(prod, sideLabel));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+
+const fallbackDataUrlCache = new Map();
+function getEditorialFallbackDataUrl(prod, sideLabel = 'LOOK') {
+  const key = `${prod?.id || ''}|${prod?.index || ''}|${prod?.title || ''}|${prod?.price || ''}|${prod?.material || ''}|${activeBrand.accent}|${sideLabel}`;
+  if (fallbackDataUrlCache.has(key)) return fallbackDataUrlCache.get(key);
+  const url = createEditorialFallbackCanvas(prod, sideLabel).toDataURL('image/png');
+  fallbackDataUrlCache.set(key, url);
+  return url;
+}
+
+function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures) {
+  const cleanUrl = safeMediaUrl(url, '');
+  if (!cleanUrl) {
+    const fb = createEditorialFallbackTex(prod, sideLabel);
+    ownedTextures.push(fb);
+    return fb;
+  }
+  const tex = texLoader.load(
+    cleanUrl,
+    undefined,
+    undefined,
+    () => {
+      const fb = createEditorialFallbackTex(prod, sideLabel);
+      ownedTextures.push(fb);
+      if (mat && !mat._disposed) {
+        mat.map = fb;
+        mat.emissiveMap = fb;
+        mat.needsUpdate = true;
+      }
+      tex.dispose();
+    }
+  );
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  ownedTextures.push(tex);
+  return tex;
 }
 
 function unlockAllVideos() {
@@ -174,11 +403,35 @@ function unlockAllVideos() {
 window.addEventListener('touchstart', unlockAllVideos, { passive: true });
 window.addEventListener('pointerdown', unlockAllVideos, { passive: true });
 
+function clearNodeVideo(node) {
+  if (!node) return;
+  if (node.videoEl) {
+    try { node.videoEl.pause(); } catch {}
+    const vIdx = activeVideos.indexOf(node.videoEl);
+    if (vIdx !== -1) activeVideos.splice(vIdx, 1);
+    try {
+      node.videoEl.removeAttribute('src');
+      node.videoEl.load();
+    } catch {}
+    node.videoEl = null;
+  }
+  if (node.videoTex) {
+    node.videoTex.dispose();
+    node.videoTex = null;
+  }
+}
+
 function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
   const node = productNodes.get(productId);
   if (!node) return;
+  const isBlob = typeof videoUrl === 'string' && videoUrl.startsWith('blob:');
+  const cleanVideoUrl = isBlob ? videoUrl : safeMediaUrl(videoUrl, '');
+  if (!cleanVideoUrl) return;
+
+  clearNodeVideo(node);
+
   const video = document.createElement('video');
-  video.src = videoUrl;
+  video.src = cleanVideoUrl;
   video.loop = true;
   video.muted = true;
   video.defaultMuted = true;
@@ -189,14 +442,18 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
   video.setAttribute('muted', '');
   video.crossOrigin = 'anonymous';
   video.preload = IS_MOBILE_UA ? 'metadata' : 'auto';
+  node.videoEl = video;
 
   video.addEventListener('canplay', () => {
+    if (node.videoEl !== video || node.frontMat._disposed) return;
     video.play().catch(() => {});
     const vTex = new THREE.VideoTexture(video);
     vTex.colorSpace = THREE.SRGBColorSpace;
     vTex.minFilter = THREE.LinearFilter;
     vTex.magFilter = THREE.LinearFilter;
 
+    if (node.videoTex) node.videoTex.dispose();
+    node.videoTex = vTex;
     node.frontMat.map = vTex;
     node.frontMat.emissiveMap = vTex;
     node.frontMat.emissive.set('#ffffff');
@@ -204,7 +461,6 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
     node.frontMat.fog = false;
     node.frontMat.toneMapped = false;
     node.frontMat.needsUpdate = true;
-    node.videoEl = video;
     node.sourceLabel = label;
     if (!activeVideos.includes(video)) activeVideos.push(video);
   }, { once: true });
@@ -212,34 +468,61 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
   video.load();
 }
 
-ANIEZE_PRODUCTS.forEach((prod, i) => {
-  const override = activeSet.productOverrides?.[prod.id];
-  if (override) {
-    prod.position = override.position;
-    prod.rotationY = override.rotationY;
+function clearMonolithNodes() {
+  productNodes.forEach((node) => {
+    clearNodeVideo(node);
+    if (node.frontMat) node.frontMat._disposed = true;
+    if (node.backMat) node.backMat._disposed = true;
+    (node.ownedTextures || []).forEach((t) => { try { t.dispose(); } catch {} });
+    (node.ownedMats || []).forEach((m) => { try { m.dispose(); } catch {} });
+    (node.ownedGeos || []).forEach((g) => { try { g.dispose(); } catch {} });
+    if (node.group) scene.remove(node.group);
+    if (node.spotLight) {
+      scene.remove(node.spotLight);
+      node.spotLight.dispose?.();
+    }
+  });
+  productNodes.clear();
+  interactables.length = 0;
+}
+
+function spawnMonolithNode(prod, idx, total) {
+  if (!prod.hasExplicitPos) {
+    const override = activeSet.productOverrides?.[prod.id];
+    if (override) {
+      prod.position = [...override.position];
+      prod.rotationY = override.rotationY;
+    }
   }
+
+  const ownedGeos = [];
+  const ownedMats = [];
+  const ownedTextures = [];
+
   const group = new THREE.Group();
   group.position.set(prod.position[0], prod.position[1], prod.position[2]);
   group.rotation.y = prod.rotationY;
+  if (prod.scale && prod.scale !== 1) {
+    group.scale.set(prod.scale, prod.scale, prod.scale);
+  }
+  group.visible = prod.isVisible !== false;
 
-  const isHero = i === ANIEZE_PRODUCTS.length - 1;
+  const isHero = Boolean(prod.isHero || prod.id === 'elara-trench' || (BRAND_SLUG === 'anieze' && idx === total - 1 && total === 6));
   const plinthW = isHero ? 2.65 : 1.78;
   const plinthH = isHero ? 0.55 : 0.48;
   const plinthD = isHero ? 1.55 : 1.15;
 
-  const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(plinthW, plinthH, plinthD),
-    isHero ? matDarkWall : matPlinth
-  );
+  const plinthGeo = new THREE.BoxGeometry(plinthW, plinthH, plinthD);
+  ownedGeos.push(plinthGeo);
+  const plinth = new THREE.Mesh(plinthGeo, isHero ? matDarkWall : matPlinth);
   plinth.position.y = plinthH / 2;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
   group.add(plinth);
 
-  const inlay = new THREE.Mesh(
-    new THREE.BoxGeometry(plinthW + 0.02, 0.028, plinthD + 0.02),
-    isHero ? matCaramelGlow : matRustGlow
-  );
+  const inlayGeo = new THREE.BoxGeometry(plinthW + 0.02, 0.028, plinthD + 0.02);
+  ownedGeos.push(inlayGeo);
+  const inlay = new THREE.Mesh(inlayGeo, isHero ? matCaramelGlow : matRustGlow);
   inlay.position.y = plinthH - 0.02;
   group.add(inlay);
 
@@ -250,24 +533,22 @@ ANIEZE_PRODUCTS.forEach((prod, i) => {
   const frameGroup = new THREE.Group();
   frameGroup.position.y = frameY;
 
-  const bezel = new THREE.Mesh(
-    new THREE.BoxGeometry(frameW + 0.09, frameH + 0.09, 0.07),
-    matBronze
-  );
+  const bezelGeo = new THREE.BoxGeometry(frameW + 0.09, frameH + 0.09, 0.07);
+  ownedGeos.push(bezelGeo);
+  const bezel = new THREE.Mesh(bezelGeo, matBronze);
   bezel.castShadow = true;
   frameGroup.add(bezel);
 
-  const halo = new THREE.Mesh(
-    new THREE.PlaneGeometry(frameW + 0.24, frameH + 0.24),
-    new THREE.MeshBasicMaterial({ color: '#cf8c52', transparent: true, opacity: 0.14, side: THREE.DoubleSide })
-  );
+  const accentHex = validHex(prod.accent) || validHex(activeBrand.accent) || '#cf8c52';
+  const haloGeo = new THREE.PlaneGeometry(frameW + 0.24, frameH + 0.24);
+  const haloMat = new THREE.MeshBasicMaterial({ color: accentHex, transparent: true, opacity: 0.14, side: THREE.DoubleSide });
+  ownedGeos.push(haloGeo);
+  ownedMats.push(haloMat);
+  const halo = new THREE.Mesh(haloGeo, haloMat);
   halo.position.z = -0.05;
   frameGroup.add(halo);
 
-  const frontTex = loadProductTex(prod.frontImg);
   const frontMat = new THREE.MeshStandardMaterial({
-    map: frontTex,
-    emissiveMap: frontTex,
     emissive: new THREE.Color('#ffffff'),
     emissiveIntensity: 0.92,
     roughness: 0.22,
@@ -275,16 +556,20 @@ ANIEZE_PRODUCTS.forEach((prod, i) => {
     fog: false,
     toneMapped: false
   });
-  const frontPlane = new THREE.Mesh(new THREE.PlaneGeometry(frameW, frameH), frontMat);
+  const frontTex = loadProductTexWithFallback(prod.frontImg, frontMat, prod, 'FRONT', ownedTextures);
+  frontMat.map = frontTex;
+  frontMat.emissiveMap = frontTex;
+  ownedMats.push(frontMat);
+
+  const frontGeo = new THREE.PlaneGeometry(frameW, frameH);
+  ownedGeos.push(frontGeo);
+  const frontPlane = new THREE.Mesh(frontGeo, frontMat);
   frontPlane.position.z = 0.039;
   frontPlane.userData = { productId: prod.id };
   frameGroup.add(frontPlane);
   interactables.push(frontPlane);
 
-  const altTex = loadProductTex(prod.altImg);
   const backMat = new THREE.MeshStandardMaterial({
-    map: altTex,
-    emissiveMap: altTex,
     emissive: new THREE.Color('#ffffff'),
     emissiveIntensity: 0.85,
     roughness: 0.22,
@@ -292,21 +577,32 @@ ANIEZE_PRODUCTS.forEach((prod, i) => {
     fog: false,
     toneMapped: false
   });
-  const backPlane = new THREE.Mesh(new THREE.PlaneGeometry(frameW, frameH), backMat);
+  const altTex = loadProductTexWithFallback(prod.altImg, backMat, prod, 'DETAIL', ownedTextures);
+  backMat.map = altTex;
+  backMat.emissiveMap = altTex;
+  ownedMats.push(backMat);
+
+  const backGeo = new THREE.PlaneGeometry(frameW, frameH);
+  ownedGeos.push(backGeo);
+  const backPlane = new THREE.Mesh(backGeo, backMat);
   backPlane.position.z = -0.039;
   backPlane.rotation.y = Math.PI;
   backPlane.userData = { productId: prod.id };
   frameGroup.add(backPlane);
   interactables.push(backPlane);
 
+  const isCollected = collectedSet.has(prod.id);
   const beaconMat = new THREE.MeshStandardMaterial({
-    color: collectedSet.has(prod.id) ? '#f4f2f3' : '#cf8c52',
-    emissive: collectedSet.has(prod.id) ? '#ffffff' : '#b85024',
-    emissiveIntensity: collectedSet.has(prod.id) ? 1.2 : 2.6,
+    color: isCollected ? '#f4f2f3' : (BRAND_SLUG === 'anieze' ? '#cf8c52' : accentHex),
+    emissive: isCollected ? '#ffffff' : (BRAND_SLUG === 'anieze' ? '#b85024' : accentHex),
+    emissiveIntensity: isCollected ? 1.2 : 2.6,
     roughness: 0.2,
     metalness: 0.3
   });
-  const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), beaconMat);
+  ownedMats.push(beaconMat);
+  const beaconGeo = new THREE.OctahedronGeometry(0.11, 0);
+  ownedGeos.push(beaconGeo);
+  const beacon = new THREE.Mesh(beaconGeo, beaconMat);
   beacon.position.set(frameW / 2 + 0.24, frameH / 2 - 0.12, 0.1);
   beacon.userData = { productId: prod.id };
   frameGroup.add(beacon);
@@ -314,33 +610,58 @@ ANIEZE_PRODUCTS.forEach((prod, i) => {
 
   group.add(frameGroup);
 
+  let spotLight = null;
   if (!isHero) {
-    const pLight = new THREE.SpotLight('#ffe2be', 38, 12, Math.PI / 6.2, 0.58, 1.45);
-    pLight.position.set(prod.position[0] * 0.7, 5.8, prod.position[2] + 1.5);
-    pLight.target = frameGroup;
-    scene.add(pLight);
+    spotLight = new THREE.SpotLight('#ffe2be', 38, 12, Math.PI / 6.2, 0.58, 1.45);
+    spotLight.position.set(prod.position[0] * 0.7, 5.8, prod.position[2] + 1.5);
+    spotLight.target = frameGroup;
+    scene.add(spotLight);
   }
 
   scene.add(group);
-  productNodes.set(prod.id, { group, frameGroup, frontMat, backMat, beacon, beaconMat, baseY: frameY, prod, videoEl: null, sourceLabel: 'Real Product Photo' });
-});
+  productNodes.set(prod.id, {
+    group,
+    frameGroup,
+    frontMat,
+    backMat,
+    beacon,
+    beaconMat,
+    spotLight,
+    ownedGeos,
+    ownedMats,
+    ownedTextures,
+    baseY: frameY,
+    prod,
+    videoEl: null,
+    videoTex: null,
+    sourceLabel: prod.frontImg ? 'Real Product Photo' : 'Atelier Look Plate'
+  });
+}
+
+function spawnCatalog(items) {
+  clearMonolithNodes();
+  activeCatalog.splice(0, activeCatalog.length, ...items);
+  activeCatalog.forEach((prod, i) => {
+    spawnMonolithNode(prod, i, activeCatalog.length);
+  });
+}
 
 function getVisibleProducts() {
-  return ANIEZE_PRODUCTS.filter((p) => {
+  return activeCatalog.filter((p) => {
     const n = productNodes.get(p.id);
     return n && n.group.visible !== false;
   });
 }
 
 // ---------------------------------------------------------------------------
-// 5. Unified Slow 96s Continuous 3D Walk-Through Choreography (16:9 & 9:16)
+// 5. Unified Slow Continuous 3D Walk-Through Choreography (16:9 & 9:16)
 // ---------------------------------------------------------------------------
 const IS_VERTICAL = params.get('vertical') === '1' || window.innerHeight > window.innerWidth;
-const ACTIVE_DURATION = 96.0;
+let ACTIVE_DURATION = 96.0;
 window.__ACTIVE_DURATION = ACTIVE_DURATION;
 
 function monolithShot(prod, dist) {
-  const isHero = prod.id === 'elara-trench';
+  const isHero = Boolean(prod.isHero || prod.id === 'elara-trench');
   const frameY = isHero ? (0.55 + 0.14 + 2.48 / 2) : (0.48 + 0.14 + 1.94 / 2);
   const fwd = new THREE.Vector3(Math.sin(prod.rotationY), 0, Math.cos(prod.rotationY));
   const target = new THREE.Vector3(prod.position[0], frameY - 0.10, prod.position[2]);
@@ -348,46 +669,147 @@ function monolithShot(prod, dist) {
   return { pos, look: target };
 }
 
-const pShots = ANIEZE_PRODUCTS.map((p, i) => {
-  const baseDist = IS_VERTICAL ? (i === 5 ? 4.55 : 3.55) : (i === 5 ? 4.10 : 3.20);
-  return monolithShot(p, baseDist);
-});
-
-const CINEMA_KEYFRAMES = [
-  { t: 0.0,  pos: new THREE.Vector3(0.0, 1.88, 19.2), look: new THREE.Vector3(0.0, 1.65, 6.0) },
-  { t: 5.5,  pos: new THREE.Vector3(0.0, 1.78, 14.8), look: new THREE.Vector3(-0.6, 1.62, 6.5) },
-  { t: 8.5,  pos: pShots[0].pos, look: pShots[0].look },
-  { t: 16.5, pos: pShots[0].pos.clone().add(new THREE.Vector3(0.14, 0.04, -0.14)), look: pShots[0].look },
-  { t: 20.0, pos: new THREE.Vector3(0.0, 1.75, 11.4), look: new THREE.Vector3(0.9, 1.60, 5.5) },
-  { t: 22.2, pos: pShots[1].pos, look: pShots[1].look },
-  { t: 29.8, pos: pShots[1].pos.clone().add(new THREE.Vector3(-0.14, 0.04, -0.14)), look: pShots[1].look },
-  { t: 33.0, pos: new THREE.Vector3(0.0, 1.72, 4.6), look: new THREE.Vector3(0.0, 1.58, -6.0) },
-  { t: 36.0, pos: pShots[2].pos, look: pShots[2].look },
-  { t: 44.5, pos: pShots[2].pos.clone().add(new THREE.Vector3(0.14, 0.03, -0.14)), look: pShots[2].look },
-  { t: 48.0, pos: new THREE.Vector3(0.0, 1.72, -0.2), look: new THREE.Vector3(0.8, 1.58, -8.5) },
-  { t: 50.2, pos: pShots[3].pos, look: pShots[3].look },
-  { t: 57.8, pos: pShots[3].pos.clone().add(new THREE.Vector3(-0.14, 0.03, -0.14)), look: pShots[3].look },
-  { t: 62.0, pos: new THREE.Vector3(0.0, 1.74, -10.4), look: new THREE.Vector3(0.0, 1.68, -24.0) },
-  { t: 65.5, pos: pShots[4].pos, look: pShots[4].look },
-  { t: 74.0, pos: pShots[4].pos.clone().add(new THREE.Vector3(0.14, 0.03, -0.14)), look: pShots[4].look },
-  { t: 77.5, pos: new THREE.Vector3(0.0, 1.80, -16.8), look: new THREE.Vector3(0.0, 1.88, -24.0) },
-  { t: 80.0, pos: pShots[5].pos, look: pShots[5].look },
-  { t: 92.5, pos: pShots[5].pos.clone().add(new THREE.Vector3(0.0, 0.06, -0.55)), look: pShots[5].look },
-  { t: 96.0, pos: pShots[5].pos.clone().add(new THREE.Vector3(0.0, 0.06, -0.65)), look: pShots[5].look }
-];
-
-const VIDEO_SYNC_TRIGGERS = [
-  { t: 6.8,  id: 'shiny-jagaban' },
-  { t: 20.5, id: 'nkisi-trench' },
-  { t: 34.2, id: 'nomad-look-15' },
-  { t: 48.5, id: 'nomad-look-21' },
-  { t: 63.8, id: 'nomad-look-23' },
-  { t: 77.5, id: 'elara-trench' }
-];
+let CINEMA_KEYFRAMES = [];
+let VIDEO_SYNC_TRIGGERS = [];
+let CINEMA_BEATS = [];
 const triggeredSyncs = new Set();
+
+function rebuildCinemaTimeline() {
+  triggeredSyncs.clear();
+  const z0 = activeSet.zoneLabels[0] || '01 · The Atrium';
+  const z1 = activeSet.zoneLabels[1] || '02 · Craft Corridor';
+  const z2 = activeSet.zoneLabels[2] || '03 · Runway Vault';
+
+  if (BRAND_SLUG === 'anieze' && activeCatalog.length === 6 && activeCatalog[0]?.id === 'shiny-jagaban') {
+    const pShots = activeCatalog.map((p, i) => {
+      const baseDist = IS_VERTICAL ? (i === 5 ? 4.55 : 3.55) : (i === 5 ? 4.10 : 3.20);
+      return monolithShot(p, baseDist);
+    });
+    ACTIVE_DURATION = 96.0;
+    window.__ACTIVE_DURATION = ACTIVE_DURATION;
+    CINEMA_KEYFRAMES = [
+      { t: 0.0,  pos: new THREE.Vector3(0.0, 1.88, 19.2), look: new THREE.Vector3(0.0, 1.65, 6.0) },
+      { t: 5.5,  pos: new THREE.Vector3(0.0, 1.78, 14.8), look: new THREE.Vector3(-0.6, 1.62, 6.5) },
+      { t: 8.5,  pos: pShots[0].pos, look: pShots[0].look },
+      { t: 16.5, pos: pShots[0].pos.clone().add(new THREE.Vector3(0.14, 0.04, -0.14)), look: pShots[0].look },
+      { t: 20.0, pos: new THREE.Vector3(0.0, 1.75, 11.4), look: new THREE.Vector3(0.9, 1.60, 5.5) },
+      { t: 22.2, pos: pShots[1].pos, look: pShots[1].look },
+      { t: 29.8, pos: pShots[1].pos.clone().add(new THREE.Vector3(-0.14, 0.04, -0.14)), look: pShots[1].look },
+      { t: 33.0, pos: new THREE.Vector3(0.0, 1.72, 4.6), look: new THREE.Vector3(0.0, 1.58, -6.0) },
+      { t: 36.0, pos: pShots[2].pos, look: pShots[2].look },
+      { t: 44.5, pos: pShots[2].pos.clone().add(new THREE.Vector3(0.14, 0.03, -0.14)), look: pShots[2].look },
+      { t: 48.0, pos: new THREE.Vector3(0.0, 1.72, -0.2), look: new THREE.Vector3(0.8, 1.58, -8.5) },
+      { t: 50.2, pos: pShots[3].pos, look: pShots[3].look },
+      { t: 57.8, pos: pShots[3].pos.clone().add(new THREE.Vector3(-0.14, 0.03, -0.14)), look: pShots[3].look },
+      { t: 62.0, pos: new THREE.Vector3(0.0, 1.74, -10.4), look: new THREE.Vector3(0.0, 1.68, -24.0) },
+      { t: 65.5, pos: pShots[4].pos, look: pShots[4].look },
+      { t: 74.0, pos: pShots[4].pos.clone().add(new THREE.Vector3(0.14, 0.03, -0.14)), look: pShots[4].look },
+      { t: 77.5, pos: new THREE.Vector3(0.0, 1.80, -16.8), look: new THREE.Vector3(0.0, 1.88, -24.0) },
+      { t: 80.0, pos: pShots[5].pos, look: pShots[5].look },
+      { t: 92.5, pos: pShots[5].pos.clone().add(new THREE.Vector3(0.0, 0.06, -0.55)), look: pShots[5].look },
+      { t: 96.0, pos: pShots[5].pos.clone().add(new THREE.Vector3(0.0, 0.06, -0.65)), look: pShots[5].look }
+    ];
+    VIDEO_SYNC_TRIGGERS = [
+      { t: 6.8,  id: activeCatalog[0].id },
+      { t: 20.5, id: activeCatalog[1].id },
+      { t: 34.2, id: activeCatalog[2].id },
+      { t: 48.5, id: activeCatalog[3].id },
+      { t: 63.8, id: activeCatalog[4].id },
+      { t: 77.5, id: activeCatalog[5].id }
+    ];
+    CINEMA_BEATS = [
+      { t0: 0.6,  t1: 5.8,  slug: null, zone: z0, eyebrow: `${activeBrand.name} · Paris`, title: activeSet.introTitle || 'Enter the 3D Atelier', sub: 'Live display screens · Couture & Runway' },
+      { t0: 8.2,  t1: 16.6, slug: activeCatalog[0].id, zone: z0, eyebrow: 'Piece 01 · €320 · 1080p 360° Screen', title: activeCatalog[0].title, sub: 'Metallic-fleck knit · Sculpted Agbada shoulders' },
+      { t0: 21.8, t1: 29.8, slug: activeCatalog[1].id, zone: z0, eyebrow: 'Piece 02 · €680 · 1080p 360° Screen', title: activeCatalog[1].title, sub: 'Wool & lambskin scales · 360° atelier screen' },
+      { t0: 35.6, t1: 44.5, slug: activeCatalog[2].id, zone: z1, eyebrow: 'Piece 03 · NOMAD Paris Runway', title: activeCatalog[2].title, sub: 'Structured leather moto · Floor-length draped wrap' },
+      { t0: 49.8, t1: 57.8, slug: activeCatalog[3].id, zone: z1, eyebrow: 'Piece 04 · NOMAD Paris Runway', title: activeCatalog[3].title, sub: 'Hand-painted monochrome print · Wide tailored wool' },
+      { t0: 65.0, t1: 74.0, slug: activeCatalog[4].id, zone: z2, eyebrow: 'Piece 05 · NOMAD Paris Runway', title: activeCatalog[4].title, sub: 'Agbada shoulder knit · Ribbed sand tailoring' },
+      { t0: 79.5, t1: 92.2, slug: activeCatalog[5].id, zone: z2, eyebrow: 'Piece 06 · €790 · Paris Atelier Finale', title: activeCatalog[5].title, sub: 'Full-length burnished lambskin · Live boutique film' }
+    ];
+    return;
+  }
+
+  // Dynamic timeline for multi-tenant custom catalogs
+  const visibleProds = getVisibleProducts();
+  if (!visibleProds.length) {
+    ACTIVE_DURATION = 18.0;
+    window.__ACTIVE_DURATION = ACTIVE_DURATION;
+    CINEMA_KEYFRAMES = [
+      { t: 0.0,  pos: new THREE.Vector3(0.0, 1.88, 19.2), look: new THREE.Vector3(0.0, 1.65, 6.0) },
+      { t: 18.0, pos: new THREE.Vector3(0.0, 1.78, -18.0), look: new THREE.Vector3(0.0, 1.65, -28.0) }
+    ];
+    VIDEO_SYNC_TRIGGERS = [];
+    CINEMA_BEATS = [
+      { t0: 0.6, t1: 14.0, slug: null, zone: z0, eyebrow: `${activeBrand.name}`, title: activeSet.introTitle || activeBrand.name, sub: activeBrand.tagline }
+    ];
+    return;
+  }
+
+  const kfs = [
+    { t: 0.0, pos: new THREE.Vector3(0.0, 1.88, 19.2), look: new THREE.Vector3(0.0, 1.65, 6.0) },
+    { t: 5.5, pos: new THREE.Vector3(0.0, 1.78, 14.8), look: new THREE.Vector3(0.0, 1.62, 6.5) }
+  ];
+  const syncs = [];
+  const beats = [
+    { t0: 0.6, t1: 5.8, slug: null, zone: z0, eyebrow: `${activeBrand.name}`, title: activeSet.introTitle || activeBrand.name, sub: activeBrand.tagline }
+  ];
+
+  let lastShot = kfs[1];
+  visibleProds.forEach((prod, i) => {
+    const isHero = Boolean(prod.isHero || prod.id === 'elara-trench');
+    const dist = IS_VERTICAL ? (isHero ? 4.55 : 3.55) : (isHero ? 4.10 : 3.20);
+    const shot = monolithShot(prod, dist);
+    const tArrive = 8.5 + i * 14.0;
+    const tHoldEnd = tArrive + 8.0;
+
+    if (i > 0) {
+      const prev = visibleProds[i - 1];
+      const midZ = Math.max(-22, Math.min(16, (prev.position[2] + prod.position[2]) / 2 + 2.0));
+      kfs.push({
+        t: tArrive - 2.4,
+        pos: new THREE.Vector3(0.0, 1.74, midZ),
+        look: new THREE.Vector3(prod.position[0] * 0.25, 1.62, prod.position[2])
+      });
+    }
+
+    const driftX = prod.position[0] < 0 ? 0.14 : (prod.position[0] > 0 ? -0.14 : 0.0);
+    kfs.push({ t: tArrive, pos: shot.pos, look: shot.look });
+    kfs.push({ t: tHoldEnd, pos: shot.pos.clone().add(new THREE.Vector3(driftX, 0.04, -0.14)), look: shot.look });
+
+    syncs.push({ t: Math.max(0, tArrive - 1.7), id: prod.id });
+    const beatZone = prod.position[2] > 3 ? z0 : (prod.position[2] > -10 ? z1 : z2);
+    const numStr = String(i + 1).padStart(2, '0');
+    beats.push({
+      t0: tArrive - 0.4,
+      t1: tHoldEnd,
+      slug: prod.id,
+      zone: beatZone,
+      eyebrow: `Piece ${numStr}${prod.price ? ' · ' + prod.price : ''}`,
+      title: prod.title || `Look ${numStr}`,
+      sub: prod.material || prod.story || activeBrand.tagline
+    });
+    lastShot = shot;
+  });
+
+  const endT = 8.5 + (visibleProds.length - 1) * 14.0 + 12.5;
+  kfs.push({ t: endT, pos: lastShot.pos.clone().add(new THREE.Vector3(0.0, 0.06, -0.55)), look: lastShot.look });
+  ACTIVE_DURATION = endT;
+  window.__ACTIVE_DURATION = ACTIVE_DURATION;
+  CINEMA_KEYFRAMES = kfs;
+  VIDEO_SYNC_TRIGGERS = syncs;
+  CINEMA_BEATS = beats;
+}
+
+if (BRAND_SLUG === 'anieze') {
+  spawnCatalog(ANIEZE_PRODUCTS.map(p => ({ ...p, position: [...p.position], isHero: p.id === 'elara-trench' })));
+} else {
+  applyBrandIdentity(null);
+}
+rebuildCinemaTimeline();
 
 function sampleCinemaCamera(t) {
   const kfs = CINEMA_KEYFRAMES;
+  if (!kfs.length) return { pos: new THREE.Vector3(0, 1.72, 18.0), look: new THREE.Vector3(0, 1.65, 6.0) };
   if (t <= kfs[0].t) return { pos: kfs[0].pos.clone(), look: kfs[0].look.clone() };
   if (t >= kfs[kfs.length - 1].t) return { pos: kfs[kfs.length - 1].pos.clone(), look: kfs[kfs.length - 1].look.clone() };
   for (let i = 0; i < kfs.length - 1; i++) {
@@ -403,19 +825,6 @@ function sampleCinemaCamera(t) {
   }
   return { pos: kfs[0].pos.clone(), look: kfs[0].look.clone() };
 }
-
-const z0 = activeSet.zoneLabels[0] || '01 · The Atrium';
-const z1 = activeSet.zoneLabels[1] || '02 · Craft Corridor';
-const z2 = activeSet.zoneLabels[2] || '03 · Runway Vault';
-const CINEMA_BEATS = [
-  { t0: 0.6,  t1: 5.8,  slug: null, zone: z0, eyebrow: `${activeBrand.name} · Paris`, title: activeSet.introTitle || 'Enter the 3D Atelier', sub: 'Live display screens · Couture & Runway' },
-  { t0: 8.2,  t1: 16.6, slug: 'shiny-jagaban', zone: z0, eyebrow: 'Piece 01 · €320 · 1080p 360° Screen', title: 'Shiny Jagaban Sweater', sub: 'Metallic-fleck knit · Sculpted Agbada shoulders' },
-  { t0: 21.8, t1: 29.8, slug: 'nkisi-trench', zone: z0, eyebrow: 'Piece 02 · €680 · 1080p 360° Screen', title: 'Nkisi Layered Trench', sub: 'Wool & lambskin scales · 360° atelier screen' },
-  { t0: 35.6, t1: 44.5, slug: 'nomad-look-15', zone: z1, eyebrow: 'Piece 03 · NOMAD Paris Runway', title: 'NOMAD Look 15 — Moto & Wrap', sub: 'Structured leather moto · Floor-length draped wrap' },
-  { t0: 49.8, t1: 57.8, slug: 'nomad-look-21', zone: z1, eyebrow: 'Piece 04 · NOMAD Paris Runway', title: 'NOMAD Look 21 — Painted Art Jacket', sub: 'Hand-painted monochrome print · Wide tailored wool' },
-  { t0: 65.0, t1: 74.0, slug: 'nomad-look-23', zone: z2, eyebrow: 'Piece 05 · NOMAD Paris Runway', title: 'NOMAD Look 23 — Sculpted Knit', sub: 'Agbada shoulder knit · Ribbed sand tailoring' },
-  { t0: 79.5, t1: 92.2, slug: 'elara-trench', zone: z2, eyebrow: 'Piece 06 · €790 · Paris Atelier Finale', title: 'Elara Lambskin Trench', sub: 'Full-length burnished lambskin · Live boutique film' }
-];
 
 // ---------------------------------------------------------------------------
 // 6. Interactive Controls, Ambient Audio, Onboarding Hint & Gamification
@@ -637,7 +1046,8 @@ function renderLookbookGrid() {
   elModalGrid.innerHTML = visibleProds.map(p => {
     const unlocked = collectedSet.has(p.id);
     const safeHref = escapeHtml(safeExternalUrl(p.url, activeBrand.shopUrl || '#'));
-    const safeImg = escapeHtml(safeMediaUrl(p.frontImg, ''));
+    const safeImgUrl = safeMediaUrl(p.frontImg, '') || getEditorialFallbackDataUrl(p, 'FRONT');
+    const safeImg = escapeHtml(safeImgUrl);
     const safeTitle = escapeHtml(p.title);
     const safePrice = escapeHtml(p.price);
     return `
@@ -648,6 +1058,16 @@ function renderLookbookGrid() {
       </a>
     `;
   }).join('');
+
+  const imgs = elModalGrid.querySelectorAll('img');
+  imgs.forEach((img, idx) => {
+    const prod = visibleProds[idx];
+    if (!prod) return;
+    img.addEventListener('error', () => {
+      const fb = getEditorialFallbackDataUrl(prod, 'FRONT');
+      if (img.src !== fb) img.src = fb;
+    }, { once: true });
+  });
 }
 updateProgressUI();
 
@@ -662,7 +1082,8 @@ function focusPiece(idx, openDrawer = false) {
 
   if (elStepLabel) elStepLabel.textContent = `${String(safeIdx + 1).padStart(2, '0')} / ${String(visibleProds.length).padStart(2, '0')}`;
   const portrait = window.innerHeight > window.innerWidth;
-  const dist = p.id === 'elara-trench' ? (portrait ? 4.4 : 3.8) : (portrait ? 3.55 : 3.15);
+  const isHero = Boolean(p.isHero || p.id === 'elara-trench');
+  const dist = isHero ? (portrait ? 4.4 : 3.8) : (portrait ? 3.55 : 3.15);
   const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), node.group.rotation.y);
   targetCamPos = new THREE.Vector3(node.group.position.x, 1.72, node.group.position.z).addScaledVector(forward, dist);
   targetLookAt = new THREE.Vector3(node.group.position.x, node.baseY - 0.08, node.group.position.z);
@@ -671,7 +1092,8 @@ function focusPiece(idx, openDrawer = false) {
   yaw = Math.atan2(-dir.x, -dir.z);
   pitch = Math.asin(Math.max(-0.45, Math.min(0.45, dir.y)));
 
-  const zoneIdx = safeIdx < 2 ? 0 : (safeIdx < 4 ? 1 : 2);
+  const zPos = node.group.position.z;
+  const zoneIdx = zPos > 3 ? 0 : (zPos > -10 ? 1 : 2);
   document.querySelectorAll('.zone-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.zone) === zoneIdx));
 
   if (openDrawer) openProductDrawer(p.id);
@@ -713,7 +1135,9 @@ function openProductDrawer(id) {
   }
 
   elDrawerIndex.textContent = `Piece ${p.index} · ${p.zone} · ${node.sourceLabel}`;
-  elDrawerImg.src = safeMediaUrl(p.frontImg, '');
+  const frontFb = getEditorialFallbackDataUrl(p, 'FRONT');
+  elDrawerImg.dataset.fallbackSrc = frontFb;
+  elDrawerImg.src = safeMediaUrl(p.frontImg, '') || frontFb;
   elDrawerImg.alt = p.title;
   elDrawerTitle.textContent = p.title;
   elDrawerPrice.textContent = p.price;
@@ -736,19 +1160,30 @@ function openProductDrawer(id) {
   });
 
   const portrait = window.innerHeight > window.innerWidth;
-  const dist = p.id === 'elara-trench' ? (portrait ? 4.4 : 3.8) : (portrait ? 3.55 : 3.15);
+  const isHero = Boolean(p.isHero || p.id === 'elara-trench');
+  const dist = isHero ? (portrait ? 4.4 : 3.8) : (portrait ? 3.55 : 3.15);
   const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), node.group.rotation.y);
   targetCamPos = new THREE.Vector3(node.group.position.x, 1.75, node.group.position.z).addScaledVector(forward, dist);
   targetLookAt = new THREE.Vector3(node.group.position.x, node.baseY, node.group.position.z);
 }
 
+elDrawerImg.addEventListener('error', () => {
+  const fb = elDrawerImg.dataset.fallbackSrc;
+  if (fb && elDrawerImg.src !== fb) elDrawerImg.src = fb;
+});
+
 document.getElementById('drawer-close').addEventListener('click', closeProductDrawer);
 
 document.getElementById('angle-toggle').addEventListener('click', () => {
   if (!activeProductId) return;
-  const p = productNodes.get(activeProductId).prod;
+  const node = productNodes.get(activeProductId);
+  if (!node) return;
+  const p = node.prod;
   showingAltImg = !showingAltImg;
-  elDrawerImg.src = safeMediaUrl(showingAltImg ? p.altImg : p.frontImg, '');
+  const sideLabel = showingAltImg ? 'DETAIL' : 'FRONT';
+  const fb = getEditorialFallbackDataUrl(p, sideLabel);
+  elDrawerImg.dataset.fallbackSrc = fb;
+  elDrawerImg.src = safeMediaUrl(showingAltImg ? p.altImg : p.frontImg, '') || fb;
 });
 
 elBtnCollect.addEventListener('click', () => {
@@ -756,9 +1191,11 @@ elBtnCollect.addEventListener('click', () => {
   collectedSet.add(activeProductId);
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(collectedSet))); } catch {}
   const node = productNodes.get(activeProductId);
-  node.beaconMat.color.set('#f4f2f3');
-  node.beaconMat.emissive.set('#ffffff');
-  node.beaconMat.emissiveIntensity = 1.2;
+  if (node) {
+    node.beaconMat.color.set('#f4f2f3');
+    node.beaconMat.emissive.set('#ffffff');
+    node.beaconMat.emissiveIntensity = 1.2;
+  }
   elBtnCollect.textContent = 'Collected in your Atelier Bag ✓';
   elBtnCollect.classList.add('collected');
   updateProgressUI();
@@ -768,7 +1205,9 @@ elBtnCollect.addEventListener('click', () => {
     itemSlug: activeProductId,
     eventType: 'collect'
   });
-  if (collectedSet.size === getVisibleProducts().length) {
+  const visibleProds = getVisibleProducts();
+  const collectedCount = visibleProds.filter(p => collectedSet.has(p.id)).length;
+  if (visibleProds.length > 0 && collectedCount === visibleProds.length) {
     setTimeout(() => elModal.classList.add('open'), 450);
   }
 });
@@ -907,67 +1346,185 @@ whenSessionChecked().then((sess) => {
   if (sess && sess.token) ensureAdminEditor();
 });
 
-fetchBrandContext(BRAND_SLUG, activeSet.id).then(({ brand, items, connected }) => {
+function buildCatalogItemFromRow(row, idx, total) {
+  const rawSlug = typeof row.slug === 'string' ? row.slug.trim() : '';
+  const id = rawSlug.replace(/[^a-zA-Z0-9_-]/g, '') || `look-${String(idx + 1).padStart(2, '0')}`;
+  const slot = getSlotForIndex(idx, total);
+  const override = activeSet.productOverrides?.[id];
+
+  const hasExplicitPos = row.pos_x !== null && row.pos_x !== undefined && Number.isFinite(Number(row.pos_x))
+    && row.pos_y !== null && row.pos_y !== undefined && Number.isFinite(Number(row.pos_y))
+    && row.pos_z !== null && row.pos_z !== undefined && Number.isFinite(Number(row.pos_z));
+
+  const position = hasExplicitPos
+    ? [Number(row.pos_x), Number(row.pos_y), Number(row.pos_z)]
+    : (override?.position ? [...override.position] : [...slot.position]);
+
+  const hasRot = row.rot_y !== null && row.rot_y !== undefined && Number.isFinite(Number(row.rot_y));
+  const rotationY = hasRot ? Number(row.rot_y) : (override?.rotationY ?? slot.rotationY);
+
+  const hasScale = row.scale !== null && row.scale !== undefined && Number.isFinite(Number(row.scale)) && Number(row.scale) > 0;
+  const scale = hasScale ? Number(row.scale) : 1;
+
+  const indexStr = String(idx + 1).padStart(2, '0');
+  const zone = position[2] > 3
+    ? (activeSet.zoneLabels[0]?.split(' · ').pop() || 'Zone 01')
+    : (position[2] > -10
+      ? (activeSet.zoneLabels[1]?.split(' · ').pop() || 'Zone 02')
+      : (activeSet.zoneLabels[2]?.split(' · ').pop() || 'Zone 03'));
+
+  return {
+    id,
+    index: indexStr,
+    zone,
+    title: row.title || `Look ${indexStr}`,
+    category: row.category || 'Collection',
+    price: row.price || '',
+    material: row.material || '',
+    story: row.story || '',
+    ctaType: row.cta_type || 'shopify',
+    ctaLabel: row.cta_label || '',
+    url: safeExternalUrl(row.cta_url, activeBrand.shopUrl || 'https://aniezeshop.com/'),
+    frontImg: safeMediaUrl(row.front_img, ''),
+    altImg: safeMediaUrl(row.alt_img, ''),
+    videoUrl: safeMediaUrl(row.video_url, ''),
+    position,
+    rotationY,
+    scale,
+    hasExplicitPos,
+    isHero: Boolean(slot.isHero && !hasExplicitPos),
+    isVisible: row.is_visible !== false,
+    accent: activeBrand.accent || '#cf8c52'
+  };
+}
+
+fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: activeSet.decor, walkers: walkerSystem }).then(({ brand, items, connected, decor }) => {
   window.__supabaseConnected = connected;
-  if (brand) applyBrandIdentity(brand);
+  if (brand) {
+    applyBrandIdentity(brand);
+    activeSet.updateBrandSign?.({
+      slug: activeBrand.slug,
+      name: activeBrand.name,
+      tagline: activeBrand.tagline,
+      accent: activeBrand.accent,
+      confirmed: true
+    });
+  } else if (BRAND_SLUG !== 'anieze') {
+    applyBrandIdentity({ slug: BRAND_SLUG });
+    activeSet.updateBrandSign?.({ slug: BRAND_SLUG, confirmed: false });
+  }
+
+  if (decor && activeSet.decor) {
+    if (!decor.preset) {
+      activeSet.decor.applyPreset('editorial_mix');
+      if (decor.customSlots && typeof decor.customSlots === 'object') {
+        for (const [slotId, url] of Object.entries(decor.customSlots)) {
+          if (url === null) {
+            activeSet.decor.setSlotImage(slotId, null);
+          } else if (typeof url === 'string') {
+            const clean = safeMediaUrl(url, '');
+            if (clean) activeSet.decor.setSlotImage(slotId, clean);
+          }
+        }
+      }
+    }
+    for (const k of ['upperWalls', 'lowerWalls', 'planters', 'busts']) {
+      if (!Object.hasOwn(decor.collections || {}, k)) {
+        activeSet.decor.setCollectionVisible(k, true);
+      }
+    }
+    if (typeof decor.walkers !== 'boolean') {
+      walkerSystem.setVisible?.(true);
+    }
+  }
 
   if (connected && items.length > 0) {
-    const bySlug = new Map(items.filter(r => r.item_type === 'monolith').map(r => [r.slug, r]));
-    productNodes.forEach((node, slug) => {
-      const row = bySlug.get(slug);
-      if (!row || row.is_visible === false) {
-        node.group.visible = false;
-        return;
-      }
-      node.group.visible = true;
-      node.group.position.set(row.pos_x, row.pos_y, row.pos_z);
-      node.group.rotation.y = row.rot_y;
-      if (row.scale && row.scale !== 1) node.group.scale.set(row.scale, row.scale, row.scale);
-      node.prod.position = [row.pos_x, row.pos_y, row.pos_z];
-      node.prod.rotationY = row.rot_y;
-      if (row.title) node.prod.title = row.title;
-      if (row.price) node.prod.price = row.price;
-      if (row.material) node.prod.material = row.material;
-      if (row.story) node.prod.story = row.story;
-      if (row.cta_type) node.prod.ctaType = row.cta_type;
-      if (row.cta_url) {
-        const safeCta = safeExternalUrl(row.cta_url, '');
-        if (safeCta) node.prod.url = safeCta;
-      }
-      if (row.front_img) {
-        const safeFront = safeMediaUrl(row.front_img, '');
-        if (safeFront) node.prod.frontImg = safeFront;
-      }
-      if (row.alt_img) {
-        const safeAlt = safeMediaUrl(row.alt_img, '');
-        if (safeAlt) node.prod.altImg = safeAlt;
-      }
-      if (row.video_url) {
-        const safeVid = safeMediaUrl(row.video_url, '');
-        if (safeVid) attachVideoToMonolith(slug, safeVid, 'Brand Video');
-      }
-    });
+    const monolithRows = items.filter(r => r.item_type === 'monolith' || !r.item_type);
+    if (BRAND_SLUG === 'anieze') {
+      const bySlug = new Map(monolithRows.map(r => [r.slug, r]));
+      productNodes.forEach((node, slug) => {
+        const row = bySlug.get(slug);
+        if (!row || row.is_visible === false) {
+          node.group.visible = false;
+          return;
+        }
+        node.group.visible = true;
+        if (Number.isFinite(Number(row.pos_x)) && Number.isFinite(Number(row.pos_y)) && Number.isFinite(Number(row.pos_z))) {
+          node.group.position.set(Number(row.pos_x), Number(row.pos_y), Number(row.pos_z));
+          node.prod.position = [Number(row.pos_x), Number(row.pos_y), Number(row.pos_z)];
+        }
+        if (Number.isFinite(Number(row.rot_y))) {
+          node.group.rotation.y = Number(row.rot_y);
+          node.prod.rotationY = Number(row.rot_y);
+        }
+        if (row.scale && Number(row.scale) !== 1) node.group.scale.set(Number(row.scale), Number(row.scale), Number(row.scale));
+        if (row.title) node.prod.title = row.title;
+        if (row.price) node.prod.price = row.price;
+        if (row.material) node.prod.material = row.material;
+        if (row.story) node.prod.story = row.story;
+        if (row.cta_type) node.prod.ctaType = row.cta_type;
+        if (row.cta_url) {
+          const safeCta = safeExternalUrl(row.cta_url, '');
+          if (safeCta) node.prod.url = safeCta;
+        }
+        if (row.front_img) {
+          const safeFront = safeMediaUrl(row.front_img, '');
+          if (safeFront && safeFront !== node.prod.frontImg) {
+            node.prod.frontImg = safeFront;
+            const nextFrontTex = loadProductTexWithFallback(safeFront, node.frontMat, node.prod, 'FRONT', node.ownedTextures);
+            node.frontMat.map = nextFrontTex;
+            node.frontMat.emissiveMap = nextFrontTex;
+            node.frontMat.needsUpdate = true;
+          }
+        }
+        if (row.alt_img) {
+          const safeAlt = safeMediaUrl(row.alt_img, '');
+          if (safeAlt && safeAlt !== node.prod.altImg) {
+            node.prod.altImg = safeAlt;
+            const nextAltTex = loadProductTexWithFallback(safeAlt, node.backMat, node.prod, 'DETAIL', node.ownedTextures);
+            node.backMat.map = nextAltTex;
+            node.backMat.emissiveMap = nextAltTex;
+            node.backMat.needsUpdate = true;
+          }
+        }
+        if (row.video_url) {
+          const safeVid = safeMediaUrl(row.video_url, '');
+          if (safeVid) attachVideoToMonolith(slug, safeVid, 'Brand Video');
+        }
+      });
+    } else {
+      const visibleRows = monolithRows.filter(r => r.is_visible !== false);
+      const dynamicItems = visibleRows.map((row, idx) => buildCatalogItemFromRow(row, idx, visibleRows.length));
+      spawnCatalog(dynamicItems);
+      dynamicItems.forEach((prod) => {
+        if (prod.videoUrl) attachVideoToMonolith(prod.id, prod.videoUrl, 'Brand Video');
+      });
+    }
+    rebuildCinemaTimeline();
     updateProgressUI();
+    if (IS_RENDER && !IS_AUTOPLAY) {
+      updateSceneAtTime(tourTime);
+      renderer.render(scene, camera);
+    }
   }
 
-  if (adminController && adminController.refreshFromScene) {
-    adminController.refreshFromScene(activeBrand);
-  }
+  adminController?.refreshFromScene?.(activeBrand);
 
+  const safeDeepLinkSlug = DEEP_LINK_LOOK && activeCatalog.some(p => p.id === DEEP_LINK_LOOK) ? DEEP_LINK_LOOK : null;
   if (!IS_RENDER) {
     trackShowroomEvent({
       brandId: activeBrand.id,
       setSlug: activeSet.id,
-      itemSlug: DEEP_LINK_LOOK,
+      itemSlug: safeDeepLinkSlug,
       eventType: IS_EMBED ? 'embed_view' : 'view'
     });
   }
 
-  // Deep-link directly to a specific look if ?look=<slug> is present
-  if (DEEP_LINK_LOOK && productNodes.has(DEEP_LINK_LOOK) && !IS_RENDER) {
-    const targetNode = productNodes.get(DEEP_LINK_LOOK);
+  // Deep-link directly to a specific look if ?look=<slug> is present in activeCatalog
+  if (safeDeepLinkSlug && productNodes.has(safeDeepLinkSlug) && !IS_RENDER) {
+    const targetNode = productNodes.get(safeDeepLinkSlug);
     if (targetNode && targetNode.group.visible) {
-      openProductDrawer(DEEP_LINK_LOOK);
+      openProductDrawer(safeDeepLinkSlug);
     }
   }
 }).catch(() => {});

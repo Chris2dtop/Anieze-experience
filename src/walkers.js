@@ -1,10 +1,70 @@
 import * as THREE from 'three';
+import { safeMediaUrl } from './safe.js';
 
 /**
  * Modular Real-Human Walker Engine for ANIEZE 3D Sets
- * Uses broadcast green-dominance chroma keying + spill suppression on the GPU
- * (immune to sRGB/Linear shifts, works on Chrome + iOS Safari).
+ * Supports pre-matted stacked-alpha MP4s (left=decontaminated RGB, 8px gutter, right=alpha luma)
+ * as well as legacy broadcast green-dominance chroma keying on the GPU.
  */
+export function createStackedAlphaMaterial(
+  map,
+  { widthPx = 720, heightPx = 1280, gutterPx = 8 } = {}
+) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    uniforms: {
+      uMap: { value: map },
+      uWidthPx: { value: widthPx },
+      uHeightPx: { value: heightPx },
+      uGutterPx: { value: gutterPx }
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uWidthPx;
+      uniform float uHeightPx;
+      uniform float uGutterPx;
+      varying vec2 vUv;
+
+      void main() {
+        float totalW = max(2.0, uWidthPx * 2.0 + uGutterPx);
+        float leftMaxU = uWidthPx / totalW;
+        float rightMinU = (uWidthPx + uGutterPx) / totalW;
+
+        // Inset by 2 texels from the gutter and outer frame edges so LinearFilter
+        // and H.264 4:2:0 chroma subsampling never bleed across the center gutter.
+        float insetU = 2.0 / totalW;
+        float insetV = 1.5 / max(1.0, uHeightPx);
+
+        vec2 clampedUv = clamp(vUv, 0.0, 1.0);
+        float v = mix(insetV, 1.0 - insetV, clampedUv.y);
+        float uRgb = mix(insetU, leftMaxU - insetU, clampedUv.x);
+        float uAlpha = mix(rightMinU + insetU, 1.0 - insetU, clampedUv.x);
+
+        vec3 col = texture2D(uMap, vec2(uRgb, v)).rgb;
+        vec3 alphaSample = texture2D(uMap, vec2(uAlpha, v)).rgb;
+        float alpha = dot(alphaSample, vec3(0.299, 0.587, 0.114));
+
+        float edgeX = smoothstep(0.0, 0.01, clampedUv.x) * smoothstep(1.0, 0.99, clampedUv.x);
+        float edgeY = smoothstep(0.0, 0.005, clampedUv.y) * smoothstep(1.0, 0.99, clampedUv.y);
+        alpha *= edgeX * edgeY;
+
+        if (alpha < 0.04) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `
+  });
+}
+
 export function createChromaKeyMaterial(map, threshold = 0.14, smoothness = 0.10, spillStrength = 0.85) {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -61,6 +121,8 @@ export function createWalkerSystem(scene, activeVideos) {
   const walkers = [];
   window.__walkers = walkers;
   const texLoader = new THREE.TextureLoader();
+  const urlParams = new URLSearchParams(window.location.search);
+  const isSteppedRender = urlParams.get('render') === '1' && urlParams.get('autoplay') !== '1';
 
   // Soft grounded floor contact shadow texture
   const sCanvas = document.createElement('canvas');
@@ -75,6 +137,10 @@ export function createWalkerSystem(scene, activeVideos) {
   const shadowTex = new THREE.CanvasTexture(sCanvas);
 
   function spawnWalker(cfg) {
+    const videoUrl = cfg.video ? safeMediaUrl(cfg.video) : '';
+    const imageUrl = cfg.image ? safeMediaUrl(cfg.image) : '';
+    if (!videoUrl && !imageUrl) return;
+
     const group = new THREE.Group();
     const height = cfg.height || 1.92;
     const width = height * (cfg.aspect || (9 / 16));
@@ -89,13 +155,16 @@ export function createWalkerSystem(scene, activeVideos) {
 
     let mat;
     let videoEl = null;
-    if (cfg.video) {
+    let videoTex = null;
+    const isStackedAlpha = cfg.mode === 'stacked_alpha';
+
+    if (videoUrl) {
       const video = document.createElement('video');
-      video.src = cfg.video;
+      video.src = videoUrl;
       video.loop = true;
       video.muted = true;
       video.defaultMuted = true;
-      video.autoplay = true;
+      video.autoplay = !isSteppedRender;
       video.playsInline = true;
       video.setAttribute('playsinline', '');
       video.setAttribute('webkit-playsinline', '');
@@ -110,24 +179,46 @@ export function createWalkerSystem(scene, activeVideos) {
       vTex.minFilter = THREE.LinearFilter;
       vTex.magFilter = THREE.LinearFilter;
       vTex.generateMipmaps = false;
+      videoTex = vTex;
 
-      mat = createChromaKeyMaterial(
-        vTex,
-        cfg.threshold ?? 0.14,
-        cfg.smoothness ?? 0.10,
-        cfg.spillStrength ?? 0.85
-      );
+      mat = isStackedAlpha
+        ? createStackedAlphaMaterial(vTex, {
+            widthPx: cfg.widthPx ?? 720,
+            heightPx: cfg.heightPx ?? 1280,
+            gutterPx: cfg.gutterPx ?? 8
+          })
+        : createChromaKeyMaterial(
+            vTex,
+            cfg.threshold ?? 0.14,
+            cfg.smoothness ?? 0.10,
+            cfg.spillStrength ?? 0.85
+          );
 
-      const tryPlay = () => { video.play().catch(() => {}); };
-      video.addEventListener('canplay', tryPlay, { once: true });
-      video.addEventListener('loadeddata', tryPlay, { once: true });
-      video.load();
-      tryPlay();
-    } else if (cfg.image) {
-      const imgTex = texLoader.load(cfg.image);
-      mat = cfg.chromaKey
-        ? createChromaKeyMaterial(imgTex, cfg.threshold ?? 0.14, cfg.smoothness ?? 0.10, cfg.spillStrength ?? 0.85)
-        : new THREE.MeshBasicMaterial({ map: imgTex, transparent: true, alphaTest: 0.08, side: THREE.DoubleSide });
+      if (!isSteppedRender) {
+        const tryPlay = () => { video.play().catch(() => {}); };
+        video.addEventListener('canplay', tryPlay, { once: true });
+        video.addEventListener('loadeddata', tryPlay, { once: true });
+        video.load();
+        tryPlay();
+      } else {
+        video.load();
+      }
+    } else if (imageUrl) {
+      const imgTex = texLoader.load(imageUrl);
+      if (isStackedAlpha) {
+        imgTex.minFilter = THREE.LinearFilter;
+        imgTex.magFilter = THREE.LinearFilter;
+        imgTex.generateMipmaps = false;
+        mat = createStackedAlphaMaterial(imgTex, {
+          widthPx: cfg.widthPx ?? 720,
+          heightPx: cfg.heightPx ?? 1280,
+          gutterPx: cfg.gutterPx ?? 8
+        });
+      } else if (cfg.chromaKey) {
+        mat = createChromaKeyMaterial(imgTex, cfg.threshold ?? 0.14, cfg.smoothness ?? 0.10, cfg.spillStrength ?? 0.85);
+      } else {
+        mat = new THREE.MeshBasicMaterial({ map: imgTex, transparent: true, alphaTest: 0.08, side: THREE.DoubleSide });
+      }
     }
 
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
@@ -146,6 +237,7 @@ export function createWalkerSystem(scene, activeVideos) {
       group,
       plane,
       videoEl,
+      videoTex,
       startPos,
       endPos,
       speed: cfg.speed || 0.026,
@@ -161,7 +253,7 @@ export function createWalkerSystem(scene, activeVideos) {
     .then(data => {
       if (!data || !Array.isArray(data.walkers)) return;
       data.walkers.forEach((w) => {
-        const assetUrl = w.video || w.image;
+        const assetUrl = safeMediaUrl(w.video || w.image);
         if (!assetUrl) return;
         fetch(assetUrl, { method: 'HEAD' })
           .then(res => { if (res.ok) spawnWalker(w); })
@@ -183,11 +275,26 @@ export function createWalkerSystem(scene, activeVideos) {
       walkers.forEach((w) => {
         w.group.visible = walkersVisible;
         if (!walkersVisible) return;
-        if (w.videoEl && w.videoEl.paused && w.videoEl.readyState >= 2) {
-          w.videoEl.play().catch(() => {});
+        if (w.videoEl) {
+          if (isSteppedRender) {
+            if (!w.videoEl.paused) w.videoEl.pause();
+            const dur = w.videoEl.duration;
+            if (w.videoEl.readyState >= 1 && Number.isFinite(dur) && dur > 0) {
+              const targetTime = ((t % dur) + dur) % dur;
+              if (Math.abs(w.videoEl.currentTime - targetTime) > 0.03) {
+                w.videoEl.currentTime = targetTime;
+              }
+            }
+          } else if (w.videoEl.paused && w.videoEl.readyState >= 2) {
+            w.videoEl.play().catch(() => {});
+          }
+          if (w.videoTex && w.videoEl.readyState >= 2) {
+            w.videoTex.needsUpdate = true;
+          }
         }
         if (!w.staticWalk) {
-          const cycle = (t * w.speed + w.phase) % 1;
+          const rawCycle = (t * w.speed + w.phase) % 1;
+          const cycle = rawCycle < 0 ? rawCycle + 1 : rawCycle;
           // Smooth ping-pong stroll along the runway/aisle
           const p = cycle < 0.5 ? (cycle * 2) : (2 - cycle * 2);
           w.group.position.lerpVectors(w.startPos, w.endPos, p);

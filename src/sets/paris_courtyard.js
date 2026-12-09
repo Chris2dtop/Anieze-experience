@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { loadCoutureBusts } from './materials.js';
+import { safeMediaUrl } from '../safe.js';
+import { loadCoutureBusts, createArchitecturalBrandSign, createParisianOlivePlanter } from './materials.js';
 
 function createGoldenHourSkyDome() {
   const c = document.createElement('canvas');
@@ -321,48 +322,8 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
   addBox(18.4, 11.4, 0.9, mats.matLimestone, 0, 5.7, -31.5, true, true);
   addBox(19.0, 0.5, 1.5, mats.matLimestone, 0, 11.3, -31.3, true, true);
 
-  // 1. Upper Wall Architectural Branding: Official ANIEZE Logo + "DESIGNED IN PARIS"
-  const brandCanvas = document.createElement('canvas');
-  brandCanvas.width = 2048;
-  brandCanvas.height = 512;
-  const bCtx = brandCanvas.getContext('2d');
-  const brandTex = new THREE.CanvasTexture(brandCanvas);
-  brandTex.colorSpace = THREE.SRGBColorSpace;
-  brandTex.anisotropy = 8;
-
-  function drawWallBranding(logoImg = null) {
-    bCtx.clearRect(0, 0, 2048, 512);
-    if (logoImg) {
-      const targetH = 195;
-      const targetW = targetH * (logoImg.width / Math.max(1, logoImg.height));
-      bCtx.drawImage(logoImg, (2048 - targetW) / 2, 72, targetW, targetH);
-    } else {
-      bCtx.fillStyle = '#14100e';
-      bCtx.font = '700 160px "Host Grotesk", "Helvetica Neue", Arial, sans-serif';
-      bCtx.textAlign = 'center';
-      bCtx.textBaseline = 'middle';
-      bCtx.fillText('ANIEZE', 1024, 175);
-    }
-    bCtx.fillStyle = '#8b5a34';
-    bCtx.fillRect(1024 - 160, 305, 320, 4);
-    bCtx.fillStyle = '#1f1814';
-    bCtx.font = '600 54px "Host Grotesk", "Helvetica Neue", Arial, sans-serif';
-    bCtx.textAlign = 'center';
-    bCtx.textBaseline = 'middle';
-    bCtx.fillText('D E S I G N E D   I N   P A R I S', 1024, 378);
-    brandTex.needsUpdate = true;
-  }
-  drawWallBranding();
-
-  const logoLoaderImg = new Image();
-  logoLoaderImg.crossOrigin = 'anonymous';
-  logoLoaderImg.onload = () => drawWallBranding(logoLoaderImg);
-  logoLoaderImg.src = './assets/brand/logo-black.svg';
-
-  const brandSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(11.6, 2.9),
-    new THREE.MeshBasicMaterial({ map: brandTex, transparent: true, depthWrite: false })
-  );
+  // 1. Upper Wall Architectural Branding: Official ANIEZE Logo or Dynamic Confirmed Tenant Signage
+  const brandSign = createArchitecturalBrandSign({ width: 11.6, height: 2.9, darkWall: false });
   brandSign.position.set(0, 9.15, -30.96);
   scene.add(brandSign);
 
@@ -431,46 +392,15 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
 
   const botanicalCrowns = [];
   function addPlanter(x, z, seedIdx) {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-
-    const urn = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.34, 0.85, 16), mats.matLimestone);
-    urn.position.y = 0.425;
-    urn.castShadow = true;
-    urn.receiveShadow = true;
-    g.add(urn);
-
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.48, 0.08, 16), mats.matBronze);
-    rim.position.y = 0.87;
-    g.add(rim);
-
-    // Rich dark soil bed inside the urn
-    const soil = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.43, 0.43, 0.04, 14),
-      new THREE.MeshStandardMaterial({ color: '#2b2018', roughness: 0.95 })
-    );
-    soil.position.y = 0.85;
-    g.add(soil);
-
-    // 3 crossed real-photo botanical alpha cards forming a lush 360-degree silhouette
-    const crown = new THREE.Group();
-    crown.position.y = 1.68;
-    const planeGeo = new THREE.PlaneGeometry(1.75, 1.92);
-    const angles = [0, Math.PI / 3, (2 * Math.PI) / 3];
-    angles.forEach((ang, ai) => {
-      const card = new THREE.Mesh(planeGeo, matBotanicalCard);
-      card.rotation.y = ang + seedIdx * 0.45;
-      card.rotation.z = (ai - 1) * 0.05;
-      card.position.y = ai * 0.04;
-      card.castShadow = false;
-      crown.add(card);
+    const { group, crown } = createParisianOlivePlanter({
+      style: 'medici',
+      mats,
+      oliveMat: matBotanicalCard,
+      seedIdx
     });
-    const sc = 0.94 + (seedIdx % 3) * 0.07;
-    crown.scale.set(sc, sc, sc);
-    g.add(crown);
+    group.position.set(x, 0, z);
     botanicalCrowns.push({ crown, phase: seedIdx * 1.1 });
-
-    plantersGroup.add(g);
+    plantersGroup.add(group);
   }
 
   let pIdx = 0;
@@ -529,19 +459,30 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     });
   }
 
+  const RASTER_DATA_URL_RE = /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+  const knownSlotIds = new Set(wallSlots.map((s) => s.id));
+
   function setSlotImage(slotId, imageUrl) {
     const slot = wallSlots.find((s) => s.id === slotId);
     if (!slot) return;
     if (!imageUrl) {
       decorState.customSlots[slotId] = null;
       applySlotTexture(slot, null);
-    } else {
-      decorState.customSlots[slotId] = imageUrl;
-      applySlotTexture(slot, imageUrl);
+      return;
+    }
+    const raw = String(imageUrl).trim();
+    const safeUrl = safeMediaUrl(raw, '');
+    if (safeUrl) {
+      decorState.customSlots[slotId] = safeUrl;
+      applySlotTexture(slot, safeUrl);
+    } else if (RASTER_DATA_URL_RE.test(raw)) {
+      decorState.customSlots[slotId] = raw;
+      applySlotTexture(slot, raw);
     }
   }
 
   function setCollectionVisible(key, visible) {
+    if (!Object.hasOwn(decorState.collections, key)) return;
     decorState.collections[key] = Boolean(visible);
     if (key === 'upperWalls') upperWallsGroup.visible = Boolean(visible);
     if (key === 'lowerWalls') lowerWallsGroup.visible = Boolean(visible);
@@ -549,22 +490,62 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     if (key === 'busts') bustsGroup.visible = Boolean(visible);
   }
 
-  // Load persisted merchant decor preferences if present, else default editorial mix
-  const DECOR_STORAGE_KEY = 'atelier_courtyard_decor_v1'; // gitleaks:allow (storage key name, not a secret)
-  try {
-    const saved = JSON.parse(localStorage.getItem(DECOR_STORAGE_KEY) || 'null');
-    if (saved) {
-      if (saved.customSlots) decorState.customSlots = saved.customSlots;
-      if (saved.preset && CURATED_PRESETS[saved.preset]) decorState.preset = saved.preset;
-      if (saved.collections) {
-        Object.entries(saved.collections).forEach(([k, v]) => setCollectionVisible(k, v));
+  // Admin-only, brand-scoped localStorage decor scratchpad (never read/written for signed-out shoppers)
+  const searchParams = new URLSearchParams(window.location.search);
+  const brandSlug = (searchParams.get('brand') || 'anieze').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'anieze';
+  const isAdminPreview = searchParams.get('admin') === '1' || (() => {
+    try { return Boolean(sessionStorage.getItem('anieze_admin_jwt')); } catch { return false; }
+  })();
+  const DECOR_STORAGE_KEY = 'atelier_courtyard_decor_v1:' + brandSlug; // gitleaks:allow (storage key name, not a secret)
+
+  if (isAdminPreview) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DECOR_STORAGE_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        if (typeof saved.preset === 'string' && Object.hasOwn(CURATED_PRESETS, saved.preset)) {
+          decorState.preset = saved.preset;
+        }
+        if (saved.customSlots && typeof saved.customSlots === 'object') {
+          for (const [slotId, val] of Object.entries(saved.customSlots)) {
+            if (!knownSlotIds.has(slotId)) continue;
+            if (val === null) {
+              decorState.customSlots[slotId] = null;
+            } else if (typeof val === 'string') {
+              const clean = safeMediaUrl(val, '');
+              if (clean) decorState.customSlots[slotId] = clean;
+            }
+          }
+        }
+        if (saved.collections && typeof saved.collections === 'object') {
+          for (const [k, v] of Object.entries(saved.collections)) {
+            if (Object.hasOwn(decorState.collections, k) && typeof v === 'boolean') {
+              setCollectionVisible(k, v);
+            }
+          }
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
   applyPreset(decorState.preset);
 
   function saveDecorLocal() {
-    try { localStorage.setItem(DECOR_STORAGE_KEY, JSON.stringify(decorState)); } catch {}
+    if (!isAdminPreview) return;
+    const sanitizedSlots = {};
+    for (const [slotId, val] of Object.entries(decorState.customSlots)) {
+      if (!knownSlotIds.has(slotId)) continue;
+      if (val === null) {
+        sanitizedSlots[slotId] = null;
+      } else if (typeof val === 'string') {
+        const clean = safeMediaUrl(val, '');
+        if (clean) sanitizedSlots[slotId] = clean;
+      }
+    }
+    const payload = {
+      preset: decorState.preset,
+      customSlots: sanitizedSlots,
+      collections: { ...decorState.collections }
+    };
+    try { localStorage.setItem(DECOR_STORAGE_KEY, JSON.stringify(payload)); } catch {}
   }
 
   // Golden-hour outdoor lighting
@@ -612,6 +593,9 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     introTitle: 'Enter the Paris Courtyard',
     productOverrides: {
       'elara-trench': { position: [4.2, 0, -20.5], rotationY: -0.52 }
+    },
+    updateBrandSign(info) {
+      brandSign.updateBrand(info);
     },
     decor: {
       presets: Object.entries(CURATED_PRESETS).map(([id, p]) => ({ id, label: p.label })),
