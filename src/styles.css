@@ -24,6 +24,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+button { color: inherit; } /* iPhones make a plain button blue: the bag was */
 
 html, body {
   width: 100%;
@@ -250,9 +251,6 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   transform: translate(-50%, -8px);
 }
 
-.onboard-mobile { display: none; }
-.onboard-desktop { display: inline; }
-
 .hud-bottom {
   position: fixed;
   bottom: max(20px, env(safe-area-inset-bottom));
@@ -279,6 +277,35 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 }
 
 .controls-hint strong { color: var(--ink); font-weight: 600; }
+
+/* Computers: a small pill beside the hint that opens a card. Phones: the last row of the room menu. */
+.room-credits { position: relative; margin: 0 auto 0 10px; }
+.room-credits summary {
+  background: rgba(244, 242, 243, 0.88);
+  padding: 9px 16px;
+  border-radius: var(--pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--mute-on-fill);
+  white-space: nowrap;
+  list-style: none;
+  cursor: pointer;
+}
+.room-credits summary::-webkit-details-marker { display: none; }
+.hud-bottom:has(.room-credits[open]) { z-index: 41; } /* over "Chris is here" */
+.room-credits-text {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  width: 340px;
+  padding: 16px 18px;
+  background: var(--ground);
+  border-radius: 20px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32);
+}
+.room-credits p { font-size: 12.5px; line-height: 1.45; color: var(--mute-on-fill); }
+.room-credits p + p { margin-top: 8px; }
+.room-credits a { color: inherit; text-underline-offset: 0.18em; }
 
 .mobile-joystick,
 .mobile-stepper {
@@ -431,11 +458,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
 .drawer-grabber,
 .drawer-collect,
-.drawer-share,
 .angle-icon { display: none; }
-
-/* On a computer the sheet's parts sit directly in the drawer. */
-.drawer-scroll { display: contents; }
 
 .drawer-header {
   display: flex;
@@ -571,7 +594,84 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
 .btn-shop:hover { background: var(--press); }
 
-.drawer-actions .action-pill { width: 100%; font-size: 12.5px; padding: 10px 14px; }
+/* Computers (the exact opposite of the phone rule): photo, name and price first, the story by scrolling, and the shop
+   button always in view with Collect under it. */
+@media (min-width: 821px) and (pointer: fine), (min-width: 821px) and (pointer: none) {
+  .product-drawer { bottom: auto; max-height: calc(100dvh - 110px); gap: 0; overflow: hidden; }
+  .drawer-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-right: -22px; /* the scroll bar runs along the sheet's edge */
+    padding: 0 22px 20px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 20px), transparent);
+  }
+  .drawer-photo-wrap { aspect-ratio: auto; height: clamp(320px, 100dvh - 505px, 420px); }
+  .drawer-photo-wrap img { object-position: 50% 12%; } /* a trim takes the floor, not the face */
+  .drawer-share .action-pill {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    color: var(--mute-on-fill);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .drawer-actions { flex-shrink: 0; margin-top: 0; }
+  .drawer-actions .btn-collect { background: transparent; color: var(--ink); border: 1.5px solid var(--ink); padding: 11.5px 18px; }
+  .drawer-actions .btn-collect.collected { background: var(--fill-hover); border-color: transparent; }
+  body:has(.product-drawer.open) #shop-pill-link { visibility: hidden; } /* it peeked out from under the sheet */
+
+  /* The toolbar: a logo that can be read (the file has wide margins), and in a narrow window every button inside it. */
+  .brand-pill img[src$="assets/brand/logo-black.svg"] { height: 42px; margin: -12px -11px -12px -15px; }
+  @media (max-width: 1179px) {
+    .hud-top :is(.brand-pill .tag, .brand-pill .divider, .progress-bar-track) { display: none; }
+  }
+  @media (max-width: 1023px) {
+    .hud-top :is(.zone-num, .progress-word) { display: none; }
+  }
+
+  /* The film: one logo (the toolbar's), the area name, the words, the sound, Exit Film and the shop. They lay over each other. */
+  body.tour-active:not(.render-mode) :is(.cinema-logo, .controls-hint, .room-credits) { visibility: hidden; }
+  body.tour-active:not(.render-mode) :is(#toggle-set, .progress-pill) { display: none; }
+  body.tour-active:not(.render-mode) .cinema-overlay { padding: max(18px, env(safe-area-inset-top)) 24px 24px; }
+  body.tour-active:not(.render-mode) .cinema-top { min-height: 41px; padding-right: 156px; } /* room for the two buttons */
+
+  /* A low laptop window: the phone's card, with the whole photo on the left and name and price beside it. */
+  @media (max-height: 779px) {
+    .drawer-scroll {
+      display: grid;
+      grid-template-columns: 48% minmax(0, 1fr);
+      grid-template-rows: auto auto auto 1fr auto auto;
+      grid-template-areas:
+        "photo head"
+        "photo title"
+        "photo meta"
+        "photo ."
+        "story story"
+        "share share";
+      gap: 0 14px;
+    }
+    .drawer-header { grid-area: head; }
+    .drawer-where { display: none; }
+    .drawer-photo-wrap { grid-area: photo; height: auto; aspect-ratio: 2 / 3; }
+    .drawer-title { grid-area: title; margin-top: 8px; font-size: 19px; }
+    .drawer-meta { grid-area: meta; margin-top: 8px; flex-direction: column; gap: 6px; }
+    .drawer-material { text-align: left; }
+    .drawer-story { grid-area: story; margin-top: 14px; }
+    .drawer-share { grid-area: share; margin-top: 10px; }
+    .angle-toggle { top: 7px; right: 7px; bottom: auto; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; }
+    .angle-icon { display: block; width: 16px; height: 16px; }
+    .angle-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
+}
 
 .modal-backdrop {
   position: fixed;
@@ -726,38 +826,15 @@ body.tour-active .onboard-hint {
     padding: 7px 8px;
   }
 
-  .hud-top > .onboard-hint {
-    position: relative;
-    top: auto;
-    left: auto;
-    transform: none;
-    order: 4;
-    margin: 0 auto;
-    max-width: 100%;
-    white-space: normal;
-    text-align: center;
-    line-height: 1.3;
-    font-size: 11.5px;
-    padding: 7px 14px;
-    pointer-events: none;
-  }
-  .hud-top > .onboard-hint.hidden {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  .onboard-mobile { display: inline; }
-  .onboard-desktop { display: none; }
-
+  .onboard-hint,
   .controls-hint,
+  .hud-bottom .room-credits,
   .hud-bottom .shop-pill {
     display: none;
   }
 
   .mobile-joystick {
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: center;
-    gap: 6px;
+    display: block;
     position: fixed;
     left: 18px;
     bottom: max(22px, calc(env(safe-area-inset-bottom) + 12px));
@@ -785,7 +862,7 @@ body.tour-active .onboard-hint {
     width: 42px;
     height: 42px;
     border-radius: 50%;
-    background: rgba(244, 242, 243, 0.92);
+    background: #e9e7e8; /* solid: it slides over the arrows */
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     transform: translate3d(0, 0, 0);
     transition: transform 0.08s ease-out;
@@ -796,14 +873,40 @@ body.tour-active .onboard-hint {
     background: #ffffff;
   }
 
-  .joy-label {
-    font-size: 12px;
+  /* Four arrows inside the ring: it can be pushed any way. Their dark edge is for the pale pavements. */
+  .joy-arrows {
+    position: absolute;
+    top: -1.5px;
+    left: -1.5px;
+    pointer-events: none;
+  }
+
+  /* Until the visitor has walked with it (body.walk-hint): the words, and the knob glides up by itself, three times. */
+  .joy-label { /* beside the ring: "Chris is here" and his captions are above it */
+    position: absolute;
+    left: calc(100% + 8px);
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 12.5px;
     font-weight: 600;
-    color: rgba(244, 242, 243, 0.86);
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+    line-height: 1.25;
+    white-space: nowrap;
+    color: #f4f2f3;
+    text-shadow: 0 0 2px rgba(0, 0, 0, 0.6), 0 1px 6px rgba(0, 0, 0, 0.75);
+    pointer-events: none;
+    opacity: 0;
     transition: opacity 0.4s ease;
   }
-  .phone-hint-seen .joy-label { opacity: 0; }
+  .walk-hint .joy-label { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) {
+    .room-ready.walk-hint:not(.tour-active):not(:has(.product-drawer.open, .modal-backdrop.open, .mobile-room-menu:not([hidden]))) .joy-knob:not(.active) {
+      animation: joy-glide 3.2s ease-in-out 0.8s 3;
+    }
+  }
+  @keyframes joy-glide {
+    0%, 62%, 100% { transform: translate3d(0, 0, 0); }
+    26%, 40% { transform: translate3d(0, -22px, 0); }
+  }
 
   .mobile-stepper {
     display: inline-flex;
@@ -861,6 +964,12 @@ body.tour-active .onboard-hint {
   }
 
   .product-drawer.open { transform: translateY(0); }
+
+  /* Tablets: the same card, not stretched across the screen. */
+  @media (min-width: 700px) and (min-height: 600px) {
+    .product-drawer { max-width: 620px; margin-inline: auto; }
+    body:has(.product-drawer.open) :is(.mobile-joystick, .mobile-stepper) { visibility: hidden; }
+  }
 
   .drawer-grabber {
     display: block;
@@ -1150,6 +1259,7 @@ html[data-tenant-theme="custom"] .action-pill.secondary:hover {
 }
 
 html[data-tenant-theme="custom"] .controls-hint,
+html[data-tenant-theme="custom"] .hud-bottom .room-credits summary,
 html[data-tenant-theme="custom"] .mobile-stepper {
   background: color-mix(in srgb, var(--brand-bg, #121316) 90%, transparent);
   color: var(--mute-on-fill);
@@ -1666,21 +1776,14 @@ body.tour-active .host-ui {
   .room-menu-help summary::after { content: '+'; color: var(--mute-on-fill); font-size: 19px; font-weight: 400; }
   .room-menu-help[open] summary::after { content: '–'; }
   .room-menu-help p { padding: 0 12px 12px; font-size: 13.5px; line-height: 1.45; color: var(--mute-on-fill); }
+  .room-credits { margin: 0; border-top: 1px solid var(--fill); }
+  .room-credits p + p { margin-top: 0; }
+  .room-credits-text { position: static; width: auto; padding: 0; background: none; border-radius: 0; box-shadow: none; }
 
   .mobile-room-toggle:focus-visible,
   .mobile-room-menu :is(button, summary):focus-visible { outline: 2px solid var(--paint-main); outline-offset: 2px; }
-  .hud-top.mobile-room-hud > .onboard-hint {
-    position: absolute;
-    top: calc(100% + 8px);
-    left: 50%;
-    transform: translateX(-50%);
-    width: max-content;
-    font-size: 11px;
-    padding: 6px 10px;
-  }
-  .hud-top.mobile-room-hud > .onboard-hint.hidden { visibility: hidden; opacity: 0; }
-  body:has(.product-drawer.open, .modal-backdrop.open, .mobile-room-menu:not([hidden])) .onboard-hint { visibility: hidden; opacity: 0; }
-  .hud-top.mobile-room-hud:has(.mobile-room-menu:not([hidden])) { z-index: 29; }
+  /* Above "Chris is here", which reaches the open menu on a small phone held sideways. */
+  .hud-top.mobile-room-hud:has(.mobile-room-menu:not([hidden])) { z-index: 41; }
   .mobile-room-hud ~ .cinema-overlay { padding-top: max(12px, env(safe-area-inset-top)); }
   .mobile-room-hud ~ .cinema-overlay .cinema-top { min-height: 44px; padding-right: 46px; }
   .mobile-room-hud ~ .cinema-overlay .cinema-logo[src$="assets/brand/logo-light.svg"] { height: 45px; margin: 0 -14px; }

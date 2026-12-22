@@ -9,7 +9,7 @@ import { createVideoBudget, defaultMaxPlaying } from './video-budget.js';
 import { createHost } from './host.js';
 import { fetchBrandContext, hydrateSessionFromHash, whenSessionChecked, getAdminSession, trackShowroomEvent } from './supabase-sync.js';
 import { initAdminEditor } from './admin-editor.js';
-import { escapeHtml, safeExternalUrl, safeMediaUrl } from './safe.js';
+import { escapeHtml, safeExternalUrl, safeMediaUrl, tagShopLink } from './safe.js';
 
 const params = new URLSearchParams(window.location.search);
 const BRAND_SLUG = (params.get('brand') || 'anieze').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'anieze';
@@ -144,8 +144,8 @@ function applyBrandIdentity(brandRow) {
   const elEndIg = document.getElementById('endcard-ig');
   const elBrandTagEl = document.querySelector('.brand-pill .tag');
   const elVipEl = document.getElementById('vip-banner');
-  if (elShopPill) { elShopPill.href = activeBrand.shopUrl; elShopPill.textContent = cleanHost; }
-  if (elModalShop) { elModalShop.href = activeBrand.shopUrl; elModalShop.textContent = `Shop on ${cleanHost}`; }
+  if (elShopPill) { elShopPill.href = tagShopLink(activeBrand.shopUrl, 'menu'); elShopPill.textContent = cleanHost; }
+  if (elModalShop) { elModalShop.href = tagShopLink(activeBrand.shopUrl, 'bag'); elModalShop.textContent = `Shop on ${cleanHost}`; }
   if (elEndSub) elEndSub.textContent = activeBrand.tagline;
   if (elEndUrl) elEndUrl.textContent = cleanHost;
   if (elEndIg) elEndIg.textContent = activeBrand.instagram;
@@ -432,7 +432,19 @@ function getEditorialFallbackDataUrl(prod, sideLabel = 'LOOK') {
   return url;
 }
 
-function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures) {
+// ANIEZE's screens wait on the first frame of their own film. The white studio photo looked like a blank board from
+// across the room; it stays the picture in the piece's sheet and the bag. A new film needs a new frame here.
+const FILM_FIRST_FRAMES = BRAND_SLUG !== 'anieze' ? {} : {
+  'shiny-jagaban': 'assets/videos/stills/jagaban.jpg',
+  'nkisi-trench': 'assets/videos/stills/nkisi.jpg',
+  'nomad-look-15': 'assets/videos/stills/nomad15.jpg',
+  'nomad-look-21': 'assets/videos/stills/nomad21.jpg',
+  'nomad-look-23': 'assets/videos/stills/nomad23.jpg',
+  'elara-trench': 'assets/videos/stills/elara.jpg'
+};
+
+// photoUrl: the piece's photo when url is a film frame; it takes the screen if the frame is missing.
+function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures, photoUrl = '') {
   const cleanUrl = safeMediaUrl(url, '');
   if (!cleanUrl) {
     const fb = createEditorialFallbackTex(prod, sideLabel);
@@ -444,9 +456,11 @@ function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures) {
     undefined,
     undefined,
     () => {
-      const fb = createEditorialFallbackTex(prod, sideLabel);
-      ownedTextures.push(fb);
-      if (mat && !mat._disposed) {
+      const fb = photoUrl
+        ? loadProductTexWithFallback(photoUrl, mat, prod, sideLabel, ownedTextures)
+        : createEditorialFallbackTex(prod, sideLabel);
+      if (!photoUrl) ownedTextures.push(fb);
+      if (mat && !mat._disposed && mat.map === tex) { // not when the film already plays
         mat.map = fb;
         mat.emissiveMap = fb;
         mat.needsUpdate = true;
@@ -459,6 +473,9 @@ function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures) {
   ownedTextures.push(tex);
   return tex;
 }
+
+// For tests: what each screen shows now, 'film', or the address of its picture ('card' for the text card).
+window.__screens = () => Object.fromEntries([...productNodes].map(([id, { frontMat: { map } }]) => [id, map.isVideoTexture ? 'film' : (map.image?.src || (map.isCanvasTexture ? 'card' : ''))]));
 
 function unlockAllVideos() {
   // With the budget on, only the videos it wants start (it is the only code that plays them).
@@ -527,10 +544,11 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
   node.videoEl = video;
   node.videoAbsUrl = absUrl;
 
-  video.addEventListener('canplay', () => {
+  // The picture stays until the film has a frame to show: switching at "can play" left the screen black until then.
+  const showFilm = () => {
     if (node.videoEl !== video || node.frontMat._disposed) return;
-    if (!managed) video.play().catch(() => {});
     const vTex = new THREE.VideoTexture(video);
+    vTex.needsUpdate = true; // that frame, not the next one
     vTex.colorSpace = THREE.SRGBColorSpace;
     vTex.minFilter = THREE.LinearFilter;
     vTex.magFilter = THREE.LinearFilter;
@@ -545,7 +563,14 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
     node.frontMat.toneMapped = false;
     node.frontMat.needsUpdate = true;
     node.sourceLabel = node.pendingLabel || label;
+    if (activeProductId === productId) showPieceLine(node);
+  };
+  video.addEventListener('canplay', () => {
+    if (node.videoEl !== video || node.frontMat._disposed) return;
+    if (!managed) video.play().catch(() => {});
     if (!activeVideos.includes(video)) activeVideos.push(video);
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(showFilm);
+    else showFilm();
   }, { once: true });
 
   if (managed) {
@@ -650,7 +675,8 @@ function spawnMonolithNode(prod, idx, total) {
     fog: false,
     toneMapped: false
   });
-  const frontTex = loadProductTexWithFallback(prod.frontImg, frontMat, prod, 'FRONT', ownedTextures);
+  const firstFrame = FILM_FIRST_FRAMES[prod.id];
+  const frontTex = loadProductTexWithFallback(firstFrame || prod.frontImg, frontMat, prod, 'FRONT', ownedTextures, firstFrame ? prod.frontImg : '');
   frontMat.map = frontTex;
   frontMat.emissiveMap = frontTex;
   ownedMats.push(frontMat);
@@ -1075,6 +1101,7 @@ const elStepLabel = document.getElementById('step-label');
 const phoneHud = window.matchMedia('(max-width: 820px), (pointer: coarse)');
 const elRoomMenu = document.getElementById('mobile-room-menu');
 const elRoomToggle = document.getElementById('mobile-room-toggle');
+const elCredits = document.getElementById('room-credits');
 const elZones = document.querySelector('.hud-center');
 const elAtelierTop = document.querySelector('.hud-top');
 const menuMoves = [
@@ -1083,29 +1110,25 @@ const menuMoves = [
   [elToggleTour, document.getElementById('mobile-room-actions')],
   [elToggleAudio, document.getElementById('mobile-room-actions')],
   [document.getElementById('shop-pill-link'), document.getElementById('mobile-room-actions')],
-  // The piece sheet: Collect beside the photo, the copy link under the story, the shop button alone at the bottom.
-  [elBtnCollect, document.getElementById('drawer-collect')],
-  [elBtnShareLook, document.getElementById('drawer-share')]
+  [elCredits, elRoomMenu], // the last row
+  // The piece sheet: Collect beside the photo, the shop button alone at the bottom.
+  [elBtnCollect, document.getElementById('drawer-collect')]
 ].map(([item, destination]) => {
   const slot = document.createComment('desktop control position');
   item.before(slot);
   return { item, destination, slot };
 });
-const phoneHintKey = 'atelier_phone_movement_hint_seen';
-let phoneHintSeen = false;
-try { phoneHintSeen = sessionStorage.getItem(phoneHintKey) === '1'; } catch {}
-// The help text (the hint and the word under the joystick) goes with the first touch in the room; the menu keeps it.
-function dismissOnboard() {
-  // A look link opens on the piece sheet: keep the help for when the visitor reaches the room.
-  if (phoneHud.matches && elDrawer.classList.contains('open')) return;
-  window.removeEventListener('pointerdown', dismissOnboard, { capture: true });
-  window.removeEventListener('keydown', dismissOnboard);
-  if (phoneHud.matches && !phoneHintSeen) {
-    phoneHintSeen = true;
-    try { sessionStorage.setItem(phoneHintKey, '1'); } catch {}
-  }
-  elOnboard?.classList.add('hidden');
-  document.body.classList.toggle('phone-hint-seen', phoneHintSeen);
+// Phones: the joystick shows how it is used (the words "Drag to walk", and the knob glides up by itself) until the
+// visitor has walked a metre with it. No other touch takes that away; tapping the knob like a button brings it back.
+const walkedKey = 'atelier_walked';
+let joyMetres = 0; // walked in this touch of the joystick
+const showWalkHint = (on) => document.body.classList.toggle('walk-hint', on);
+try { showWalkHint(sessionStorage.getItem(walkedKey) !== '1'); } catch { showWalkHint(true); }
+function countJoyWalk(metres) {
+  joyMetres += metres;
+  if (joyMetres < 1 || !document.body.classList.contains('walk-hint')) return;
+  showWalkHint(false);
+  try { sessionStorage.setItem(walkedKey, '1'); } catch {}
 }
 function setRoomMenu(open, returnFocus = false) {
   elRoomMenu.hidden = !open;
@@ -1114,7 +1137,10 @@ function setRoomMenu(open, returnFocus = false) {
   if (open) {
     for (const key of Object.keys(keys)) keys[key] = false;
     elRoomMenu.querySelector('button')?.focus({ preventScroll: true });
-  } else if (returnFocus) elRoomToggle.focus({ preventScroll: true });
+  } else {
+    elCredits.open = false;
+    if (returnFocus) elRoomToggle.focus({ preventScroll: true });
+  }
 }
 function layoutRoomHud() {
   const mobile = !IS_RENDER && !IS_AUTOPLAY && !CLEAN_SHOT && phoneHud.matches;
@@ -1127,8 +1153,6 @@ function layoutRoomHud() {
   }
   const setWord = elToggleSet?.querySelector('.row-name');
   if (setWord) setWord.textContent = mobile ? 'Change room' : 'Set: ';
-  if (mobile && phoneHintSeen) elOnboard?.classList.add('hidden');
-  document.body.classList.toggle('phone-hint-seen', phoneHintSeen);
 }
 layoutRoomHud();
 phoneHud.addEventListener('change', layoutRoomHud);
@@ -1138,11 +1162,15 @@ elRoomMenu.addEventListener('click', event => {
 });
 window.addEventListener('pointerdown', event => {
   if (!elRoomMenu.hidden && !elRoomMenu.contains(event.target) && !elRoomToggle.contains(event.target)) setRoomMenu(false);
+  // Computers: a click elsewhere closes the credits card. In the phone menu that would move the rows under the finger,
+  // and the tap would go to the wrong one: there they close with the menu.
+  if (!phoneHud.matches && !elCredits.contains(event.target)) elCredits.open = false;
 }, { capture: true, passive: true });
-if (elOnboard) {
-  if (!phoneHud.matches) setTimeout(() => elOnboard.classList.add('hidden'), 5500);
-  window.addEventListener('pointerdown', dismissOnboard, { capture: true, passive: true });
-  window.addEventListener('keydown', dismissOnboard, { passive: true });
+if (elOnboard) { // computers only
+  const dismissOnboard = () => elOnboard.classList.add('hidden');
+  setTimeout(dismissOnboard, 5500);
+  window.addEventListener('pointerdown', dismissOnboard, { capture: true, passive: true, once: true });
+  window.addEventListener('keydown', dismissOnboard, { passive: true, once: true });
 }
 
 const ambientAudio = new Audio('./assets/audio/tech_house_vibes.mp3');
@@ -1283,8 +1311,8 @@ if (elJoystick && elJoyKnob) {
 
   elJoystick.addEventListener('pointerdown', (e) => {
     e.stopPropagation();
-    dismissOnboard();
     joyPointerId = e.pointerId;
+    joyMetres = 0;
     elJoystick.setPointerCapture(e.pointerId);
     elJoyKnob.classList.add('active');
     updateJoy(e.clientX, e.clientY);
@@ -1301,6 +1329,7 @@ if (elJoystick && elJoyKnob) {
     joyPointerId = null;
     joyVec.x = 0;
     joyVec.y = 0;
+    if (e.type === 'pointerup' && joyMetres < 0.1) showWalkHint(true); // tapped, not dragged
     elJoyKnob.classList.remove('active');
     elJoyKnob.style.transform = 'translate3d(0, 0, 0)';
   };
@@ -1332,14 +1361,14 @@ function renderLookbookGrid() {
   const visibleProds = getVisibleProducts();
   elModalGrid.innerHTML = visibleProds.map(p => {
     const unlocked = collectedSet.has(p.id);
-    const safeHref = escapeHtml(safeExternalUrl(p.url, activeBrand.shopUrl || '#'));
+    const safeHref = escapeHtml(tagShopLink(safeExternalUrl(p.url, activeBrand.shopUrl || '#'), p.id));
     const safeImgUrl = safeMediaUrl(p.frontImg, '') || getEditorialFallbackDataUrl(p, 'FRONT');
     const safeImg = escapeHtml(safeImgUrl);
     const safeTitle = escapeHtml(p.title);
     const safePrice = escapeHtml(p.price);
     return `
       <a class="mini-card ${unlocked ? '' : 'locked'}" href="${safeHref}" target="_blank" rel="noopener">
-        <img src="${safeImg}" alt="${safeTitle}" />
+        <img fetchpriority="low" src="${safeImg}" alt="${safeTitle}" />
         <div class="mini-card-title">${safeTitle}</div>
         <div class="mini-card-price">${unlocked ? safePrice + ' · Shop →' : 'Undiscovered'}</div>
       </a>
@@ -1431,18 +1460,37 @@ function openProductDrawer(id) {
   activeProductId = id;
   atPiece = true;
   setDrawerPin(id);
-  showingAltImg = false;
+  showPieceInDrawer(node);
+  elDrawer.classList.add('open');
+  elDrawer.setAttribute('aria-hidden', 'false');
+  // A piece link opens before the brand is known: it is counted as soon as it is, after the visit itself.
+  brandContextDone.then(() => trackShowroomEvent({
+    brandId: activeBrand.id,
+    setSlug: activeSet.id,
+    itemSlug: id,
+    eventType: 'look_click'
+  }));
+}
+
+// "Piece 03 · The Craft Corridor · NOMAD Paris Runway" on computers; phones show "Piece 03".
+function showPieceLine(node) {
+  const where = document.createElement('span');
+  where.className = 'drawer-where';
+  where.textContent = ` · ${node.prod.zone} · ${node.sourceLabel}`;
+  elDrawerIndex.replaceChildren(`Piece ${node.prod.index}`, where);
+}
+
+// The sheet's words, photo and buttons, and the walk to the piece. Used again when saved details change an open piece.
+function showPieceInDrawer(node) {
   const p = node.prod;
+  showingAltImg = false;
   const visibleProds = getVisibleProducts();
-  currentPieceIdx = visibleProds.findIndex(item => item.id === id);
+  currentPieceIdx = visibleProds.findIndex(item => item.id === p.id);
   if (elStepLabel && currentPieceIdx >= 0) {
     elStepLabel.textContent = `${String(currentPieceIdx + 1).padStart(2, '0')} / ${String(visibleProds.length).padStart(2, '0')}`;
   }
 
-  const where = document.createElement('span'); // computers only; phones show "Piece 01"
-  where.className = 'drawer-where';
-  where.textContent = ` · ${p.zone} · ${node.sourceLabel}`;
-  elDrawerIndex.replaceChildren(`Piece ${p.index}`, where);
+  showPieceLine(node);
   document.getElementById('drawer-scroll').scrollTop = 0;
   const frontFb = getEditorialFallbackDataUrl(p, 'FRONT');
   elDrawerImg.dataset.fallbackSrc = frontFb;
@@ -1452,21 +1500,12 @@ function openProductDrawer(id) {
   elDrawerPrice.textContent = p.price;
   elDrawerMaterial.textContent = p.material;
   elDrawerStory.textContent = p.story;
-  elBtnShop.href = safeExternalUrl(p.url, activeBrand.shopUrl || '#');
+  elBtnShop.href = tagShopLink(safeExternalUrl(p.url, activeBrand.shopUrl || '#'), p.id);
   elBtnShop.textContent = p.ctaLabel || (p.ctaType === 'enquire' ? 'Enquire about this look →' : (p.ctaType === 'edition' ? 'Reserve numbered Edition →' : `Shop on ${activeBrand.name} →`));
 
-  const isCol = collectedSet.has(id);
+  const isCol = collectedSet.has(p.id);
   elBtnCollect.textContent = isCol ? 'Collected in your Atelier Bag ✓' : 'Collect piece (+1)';
   elBtnCollect.classList.toggle('collected', isCol);
-  elDrawer.classList.add('open');
-  elDrawer.setAttribute('aria-hidden', 'false');
-
-  trackShowroomEvent({
-    brandId: activeBrand.id,
-    setSlug: activeSet.id,
-    itemSlug: id,
-    eventType: 'look_click'
-  });
 
   const portrait = window.innerHeight > window.innerWidth;
   const isHero = Boolean(p.isHero || p.id === 'elara-trench');
@@ -1475,6 +1514,16 @@ function openProductDrawer(id) {
   targetCamPos = new THREE.Vector3(node.group.position.x, 1.75, node.group.position.z).addScaledVector(forward, dist);
   targetLookAt = new THREE.Vector3(node.group.position.x, node.baseY, node.group.position.z);
   keepFacingTarget();
+}
+
+// A piece link (?look=) opens its piece at once: ANIEZE's pieces are built in, so a slow or silent database cannot leave
+// the visitor in an empty room. Another brand's pieces come with its saved rows, so its link opens then. Only once: a
+// sheet the visitor has closed stays closed.
+let lookLinkOpened = false;
+function openLookLink() {
+  if (lookLinkOpened || IS_RENDER || !productNodes.get(DEEP_LINK_LOOK)?.group.visible) return;
+  lookLinkOpened = true;
+  openProductDrawer(DEEP_LINK_LOOK);
 }
 
 elDrawerImg.addEventListener('error', () => {
@@ -1592,7 +1641,6 @@ renderer.domElement.addEventListener('touchstart', (e) => {
   if (mode !== 'explore') return;
   if (e.targetTouches.length >= 2) {
     if (e.cancelable) e.preventDefault();
-    dismissOnboard();
     lookPointerId = null;
     activeTouchPinch = true;
     pinchSuppressTapUntil = performance.now() + 260;
@@ -1740,6 +1788,7 @@ window.addEventListener('keydown', (e) => {
   }
   keys[e.code] = true;
   if (e.code === 'Escape') {
+    elCredits.open = false;
     closeProductDrawer();
     elModal.classList.remove('open');
   }
@@ -1886,6 +1935,8 @@ const brandContextDone = fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: ac
     const monolithRows = items.filter(r => r.item_type === 'monolith' || !r.item_type);
     if (BRAND_SLUG === 'anieze') {
       const bySlug = new Map(monolithRows.map(r => [r.slug, r]));
+      const openNode = productNodes.get(activeProductId);
+      const shown = JSON.stringify(openNode?.prod);
       productNodes.forEach((node, slug) => {
         const row = bySlug.get(slug);
         if (!row || row.is_visible === false || EXCLUDE_SLUGS.has(String(slug || '').toLowerCase())) {
@@ -1953,6 +2004,9 @@ const brandContextDone = fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: ac
           if (safeVid) attachVideoToMonolith(slug, safeVid, 'Brand Video');
         }
       });
+      // A piece link is already open: show what was saved for that piece, or close it if the brand hides it.
+      if (openNode && !openNode.group.visible) closeProductDrawer();
+      else if (openNode && JSON.stringify(openNode.prod) !== shown) showPieceInDrawer(openNode);
     } else {
       const visibleRows = monolithRows.filter(r => r.is_visible !== false);
       const dynamicItems = visibleRows.map((row, idx) => buildCatalogItemFromRow(row, idx, visibleRows.length));
@@ -1981,13 +2035,7 @@ const brandContextDone = fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: ac
     });
   }
 
-  // Deep-link directly to a specific look if ?look=<slug> is present in activeCatalog
-  if (safeDeepLinkSlug && productNodes.has(safeDeepLinkSlug) && !IS_RENDER) {
-    const targetNode = productNodes.get(safeDeepLinkSlug);
-    if (targetNode && targetNode.group.visible) {
-      openProductDrawer(safeDeepLinkSlug);
-    }
-  }
+  openLookLink();
 }).catch(() => {});
 
 const manifestScreensDone = fetch('./assets/videos/manifest.json')
@@ -2086,6 +2134,7 @@ window.__setRenderTime = (t) => {
 window.__tourTime = 0;
 window.__tourDone = false;
 window.__atelierReady = true;
+openLookLink();
 
 // Guided film: the screen the film is showing and the next one (3 s ahead, so it has loaded) are pinned.
 function refreshTourPins() {
@@ -2166,6 +2215,7 @@ function animate() {
       if (keys.KeyD || keys.ArrowRight) camera.position.addScaledVector(right, speed);
       if (Math.abs(joyVec.y) > 0.05) camera.position.addScaledVector(fwd, speed * joyVec.y);
       if (Math.abs(joyVec.x) > 0.05) camera.position.addScaledVector(right, speed * joyVec.x);
+      if (joyPointerId !== null) countJoyWalk(speed * Math.hypot(joyVec.x, joyVec.y));
       camera.position.x = Math.max(-5.2, Math.min(5.2, camera.position.x));
       camera.position.z = Math.max(-27.5, Math.min(19.5, camera.position.z));
       camera.position.y = 1.72;

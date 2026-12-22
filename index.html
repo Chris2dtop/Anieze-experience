@@ -4,28 +4,39 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>ANIEZE — Interactive Atelier · Paris</title>
-  <meta name="description" content="Explore ANIEZE's Paris Interactive Atelier featuring live NOMAD runway looks, 360° couture screens, and collectible drops." />
+  <meta name="description" content="Walk our Paris street in 3D, see the looks on film and shop the pieces." />
+  <!-- What a shared link shows. Previews read only this file, never the scripts. The picture needs a full address: change
+       it when the Atelier gets its own. No og:url: it would send a shared piece link to the plain street. -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="ANIEZE" />
+  <meta property="og:title" content="ANIEZE Atelier · Paris" />
+  <meta property="og:description" content="Walk our Paris street in 3D, see the looks on film and shop the pieces." />
+  <meta property="og:image" content="https://chris2dtop.github.io/Anieze-experience/assets/brand/share-atelier.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The ANIEZE street in Paris at dusk, with looks on tall screens along both sides" />
+  <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/logo-black.svg" />
-  <link rel="stylesheet" href="./src/styles.css?v=1.3" />
+  <link rel="stylesheet" href="./src/styles.css?v=1.5" />
   <script type="importmap">
     {
       "imports": {
         "three": "./assets/vendor/three.module.js",
         "three/addons/": "./assets/vendor/addons/",
-        "./src/admin-editor.js": "./src/admin-editor.js?v=1.3",
-        "./src/main.js": "./src/main.js?v=1.3",
-        "./src/onboarding.js": "./src/onboarding.js?v=1.3",
-        "./src/products.js": "./src/products.js?v=1.3",
-        "./src/safe.js": "./src/safe.js?v=1.3",
-        "./src/supabase-sync.js": "./src/supabase-sync.js?v=1.3",
-        "./src/video-budget.js": "./src/video-budget.js?v=1.3",
-        "./src/host.js": "./src/host.js?v=1.3",
-        "./src/walkers.js": "./src/walkers.js?v=1.3",
-        "./src/sets/index.js": "./src/sets/index.js?v=1.3",
-        "./src/sets/materials.js": "./src/sets/materials.js?v=1.3",
-        "./src/sets/paris_atelier.js": "./src/sets/paris_atelier.js?v=1.3",
-        "./src/sets/paris_courtyard.js": "./src/sets/paris_courtyard.js?v=1.3",
-        "./src/sets/paris_streetside.js": "./src/sets/paris_streetside.js?v=1.3"
+        "./src/admin-editor.js": "./src/admin-editor.js?v=1.5",
+        "./src/main.js": "./src/main.js?v=1.5",
+        "./src/onboarding.js": "./src/onboarding.js?v=1.5",
+        "./src/products.js": "./src/products.js?v=1.5",
+        "./src/safe.js": "./src/safe.js?v=1.5",
+        "./src/supabase-sync.js": "./src/supabase-sync.js?v=1.5",
+        "./src/video-budget.js": "./src/video-budget.js?v=1.5",
+        "./src/host.js": "./src/host.js?v=1.5",
+        "./src/walkers.js": "./src/walkers.js?v=1.5",
+        "./src/sets/index.js": "./src/sets/index.js?v=1.5",
+        "./src/sets/materials.js": "./src/sets/materials.js?v=1.5",
+        "./src/sets/paris_atelier.js": "./src/sets/paris_atelier.js?v=1.5",
+        "./src/sets/paris_courtyard.js": "./src/sets/paris_courtyard.js?v=1.5",
+        "./src/sets/paris_streetside.js": "./src/sets/paris_streetside.js?v=1.5"
       }
     }
   </script>
@@ -84,23 +95,24 @@
       <div class="room-menu-actions" id="mobile-room-actions"></div>
       <details class="room-menu-help">
         <summary>How to move</summary>
-        <p>Use the joystick to walk. Drag to look around, pinch to zoom, and tap any display to see the piece. The arrows take you from piece to piece.</p>
+        <p>Drag the joystick to walk. Drag the picture to look around, pinch to zoom, and tap any display to see the piece. The ‹ › at the bottom right take you from piece to piece.</p>
       </details>
     </section>
 
-    <!-- Subtle first-visit onboarding gesture hint -->
-    <div class="onboard-hint" id="onboard-hint">
-      <span class="onboard-mobile">Drag to look · Pinch to zoom</span>
-      <span class="onboard-desktop">WASD to walk · Drag to look · Click any display screen</span>
-    </div>
+    <!-- Computers: how to move, on arrival. On phones the joystick says it itself. -->
+    <div class="onboard-hint" id="onboard-hint">WASD to walk · Drag to look · Click any display screen</div>
   </header>
 
   <!-- Mobile Virtual Thumb Joystick (touch & narrow screens) -->
   <div class="mobile-joystick" id="mobile-joystick" aria-label="Walk joystick">
     <div class="joy-ring">
+      <svg class="joy-arrows" aria-hidden="true" width="96" height="96" viewBox="0 0 96 96" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path stroke="#000" stroke-opacity="0.3" stroke-width="4.3" d="m43 15 5-5 5 5M43 81l5 5 5-5M15 43l-5 5 5 5M81 43l5 5-5 5"/>
+        <path stroke="#f4f2f3" stroke-width="2.3" d="m43 15 5-5 5 5M43 81l5 5 5-5M15 43l-5 5 5 5M81 43l5 5-5 5"/>
+      </svg>
       <div class="joy-knob" id="joy-knob"></div>
     </div>
-    <span class="joy-label">Move</span>
+    <span class="joy-label">Drag<br>to walk</span>
   </div>
 
   <!-- Mobile Quick Piece Stepper (Prev / Next display screen) -->
@@ -114,7 +126,17 @@
     <div class="controls-hint">
       <strong>WASD / Arrows</strong> to walk · <strong>Drag</strong> to look · <strong>Click any piece</strong> to inspect &amp; collect
     </div>
-    <a class="action-pill secondary shop-pill" id="shop-pill-link" href="https://aniezeshop.com/" target="_blank" rel="noopener">aniezeshop.com</a>
+    <!-- On phones this is the last row of the room menu. The licences ask for the names, the links and what was changed. -->
+    <details class="room-menu-help room-credits" id="room-credits">
+      <summary>Credits &amp; privacy</summary>
+      <div class="room-credits-text">
+        <p>Street lantern: Dietmar Rabich, <a href="https://commons.wikimedia.org/wiki/File:Paris,_Stra%C3%9Fenlaterne_--_2014_--_1388.jpg" target="_blank" rel="noopener">“Paris, Straßenlaterne, 2014, 1388”</a>, Wikimedia Commons, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, resized.</p>
+        <p>Olive branch: <a href="https://commons.wikimedia.org/wiki/File:An_olive_plant_(Olea_europea);_fruiting_branch._Coloured_lit_Wellcome_V0044586_(cropped).jpg" target="_blank" rel="noopener">B. Chirat, about 1850</a>, Wellcome Collection, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, cropped, resized, and cut out for the olive trees.</p>
+        <p>Hibiscus: <a href="https://commons.wikimedia.org/wiki/File:China_rose_or_Shoe_flower_(Hibiscus_rosa-sinensis_L.);_flowe_Wellcome_V0042667.jpg" target="_blank" rel="noopener">coloured engraving</a>, Wellcome Collection, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, resized.</p>
+        <p>This room counts visits and taps to see which looks people like, under a random number for each visit. No cookies, no names, no email addresses. Your bag stays on your own device.</p>
+      </div>
+    </details>
+    <a class="action-pill secondary shop-pill" id="shop-pill-link" href="https://aniezeshop.com/?utm_source=atelier&amp;utm_medium=showroom&amp;utm_campaign=opening&amp;utm_content=menu" target="_blank" rel="noopener">aniezeshop.com</a>
   </footer>
 
   <!-- Cinematic Overlay (Tour Mode & Video Render) -->
@@ -146,7 +168,7 @@
   <!-- Product Inspection Drawer (Desktop side drawer / Mobile bottom sheet) -->
   <aside class="product-drawer" id="product-drawer" aria-hidden="true">
     <div class="drawer-grabber" aria-hidden="true"></div>
-    <!-- Phones: this part scrolls and the shop button stays in view under it. Computers: no box of its own. -->
+    <!-- This part scrolls; the shop button stays in view under it. -->
     <div class="drawer-scroll" id="drawer-scroll">
       <div class="drawer-header">
         <span class="drawer-index" id="drawer-index">Piece 01</span>
@@ -168,12 +190,11 @@
       </div>
       <div class="drawer-collect" id="drawer-collect"></div>
       <p class="drawer-story" id="drawer-story"></p>
-      <div class="drawer-share" id="drawer-share"></div>
+      <div class="drawer-share" id="drawer-share"><button class="action-pill secondary" id="btn-share-look">Copy direct link to this look</button></div>
     </div>
     <div class="drawer-actions">
-      <button class="btn-collect" id="btn-collect">Collect piece (+1)</button>
       <a class="btn-shop" id="btn-shop" href="https://aniezeshop.com/" target="_blank" rel="noopener">Choose size on aniezeshop.com →</a>
-      <button class="action-pill secondary" id="btn-share-look">Copy direct link to this look</button>
+      <button class="btn-collect" id="btn-collect">Collect piece (+1)</button>
     </div>
   </aside>
 
@@ -192,7 +213,7 @@
       </div>
       <div class="modal-grid" id="modal-grid"></div>
       <div class="modal-actions">
-        <a class="btn-shop" id="modal-shop-link" href="https://aniezeshop.com/" target="_blank" rel="noopener">Shop on aniezeshop.com</a>
+        <a class="btn-shop" id="modal-shop-link" href="https://aniezeshop.com/?utm_source=atelier&amp;utm_medium=showroom&amp;utm_campaign=opening&amp;utm_content=bag" target="_blank" rel="noopener">Shop on aniezeshop.com</a>
         <button class="action-pill secondary" id="btn-share-atelier" style="width:100%;padding:12px 18px;">Share 3D Showroom Link</button>
       </div>
     </div>
@@ -203,7 +224,7 @@
       <h1 id="room-unavailable-title" tabindex="-1">The 3D room couldn’t open.</h1>
       <p>Try again or visit the shop.</p>
       <button type="button" id="room-retry">Retry</button>
-      <a id="room-fallback-shop" href="https://aniezeshop.com/">Visit the ANIEZE shop</a>
+      <a id="room-fallback-shop" href="https://aniezeshop.com/?utm_source=atelier&amp;utm_medium=showroom&amp;utm_campaign=opening&amp;utm_content=no-3d">Visit the ANIEZE shop</a>
     </div>
   </section>
 
@@ -225,7 +246,7 @@
       failure.hidden = false;
       document.getElementById('room-unavailable-title').focus();
     }
-    import('./src/main.js?v=1.3').then(() => {
+    import('./src/main.js?v=1.5').then(() => {
       document.body.classList.add('room-ready');
       document.querySelector('#canvas-wrap canvas')?.addEventListener('webglcontextlost', showRoomFailure, { once: true });
     }).catch(error => {

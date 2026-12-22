@@ -53,3 +53,14 @@ export function safeMediaUrl(value, fallback = '') {
   if (RELATIVE_ASSET.test(cleaned) && !cleaned.includes('..') && !cleaned.includes('//')) return cleaned;
   return absoluteHttpUrl(cleaned) || fallback;
 }
+
+// Links to the ANIEZE shop say that the visit came from the Atelier and where it was tapped (a piece's slug, "menu",
+// "bag"), so the shop's own reports can count it. Other shops' links, and tags a link already has, stay as they are.
+export function tagShopLink(url, where) {
+  let link;
+  try { link = new URL(url); } catch { return url; }
+  if (!/^(www\.)?aniezeshop\.com$/.test(link.hostname)) return url;
+  const tags = { utm_source: 'atelier', utm_medium: 'showroom', utm_campaign: 'opening', utm_content: where };
+  for (const [name, value] of Object.entries(tags)) if (!link.searchParams.has(name)) link.searchParams.set(name, value);
+  return link.href;
+}
