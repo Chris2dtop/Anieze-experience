@@ -15,6 +15,26 @@
       "speed": 0.036,
       "phase": 0.0,
       "billboard": true
+    },
+    {
+      "id": "leather-pants-walker-01-back",
+      "label": "Placeholder: same walking model at the back of the room (ANIEZE only; shares one video with the entrance walker)",
+      "video": "./assets/shoppers/walker01_stacked_alpha.mp4",
+      "mode": "stacked_alpha",
+      "widthPx": 720,
+      "heightPx": 1280,
+      "gutterPx": 8,
+      "height": 1.98,
+      "aspect": 0.5625,
+      "start": [-0.4, 0.02, -11.5],
+      "end": [-0.4, 0.02, -21.5],
+      "speed": 0.036,
+      "phase": 0.5,
+      "billboard": true,
+      "mirror": true,
+      "placeholder": true,
+      "sets": ["atelier", "courtyard", "streetside"],
+      "defaultBrandOnly": true
     }
   ]
 }

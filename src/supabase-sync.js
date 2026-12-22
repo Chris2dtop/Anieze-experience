@@ -61,6 +61,59 @@ const SESSION_ID = (() => {
   }
 })();
 
+// --- Our own test visits (A10) ---------------------------------------------------------------
+// Opening the showroom once with ?atelier_test=<label> (for example ?atelier_test=chris-iphone) marks
+// this browser as ours: every event it sends afterwards carries meta.test = <label>, so the admin
+// counts and the monthly report leave it out, and one test visit can be found by its label.
+// ?atelier_test=0 removes the mark. The parameter is taken out of the address bar at once, so a
+// link copied from the address bar can't tag a real shopper. Nothing is sent from this; it only
+// labels events that the showroom already records.
+const TEST_TAG_KEY = 'atelier_test_tag';
+function cleanTestTag(value) {
+  const tag = String(value || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+  return tag || null;
+}
+const TEST_TAG = (() => {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('atelier_test')) {
+      const raw = (url.searchParams.get('atelier_test') || '').trim().toLowerCase();
+      const off = ['0', 'off', 'no', 'false'].includes(raw);
+      const tag = off ? null : (raw === '' || raw === '1' ? 'yes' : (cleanTestTag(raw) || 'yes'));
+      // Each store is tried on its own: with storage blocked, this page load is still tagged.
+      for (const name of ['localStorage', 'sessionStorage']) {
+        try {
+          const store = window[name];
+          if (tag) store.setItem(TEST_TAG_KEY, tag); else store.removeItem(TEST_TAG_KEY);
+        } catch {}
+      }
+      url.searchParams.delete('atelier_test');
+      try { window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash); } catch {}
+      return tag;
+    }
+    let saved = null;
+    try { saved = window.localStorage.getItem(TEST_TAG_KEY); } catch {}
+    if (!saved) { try { saved = window.sessionStorage.getItem(TEST_TAG_KEY); } catch {} }
+    return cleanTestTag(saved);
+  } catch {
+    return null;
+  }
+})();
+
+// Which app's built-in browser the visit came from (Instagram first: most shoppers arrive from there).
+// Only the app's name is kept, never the full browser string.
+const IN_APP_BROWSER = (() => {
+  try {
+    const ua = navigator.userAgent || '';
+    if (/Instagram/i.test(ua)) return 'instagram';
+    if (/FBAN|FBAV|FB_IAB|FBIOS/i.test(ua)) return 'facebook';
+    if (/musical_ly|BytedanceWebview|TikTok/i.test(ua)) return 'tiktok';
+    return null;
+  } catch {
+    return null;
+  }
+})();
+
 function setSession(token, email) {
   adminToken = token;
   adminEmail = email;
@@ -466,24 +519,38 @@ export async function updateBrandPalette(brandId, rawPalette) {
 }
 
 // Lightweight Showroom Analytics (non-blocking)
+// The visitor steps (A10) use the names the live table accepts (its event_type check allows only
+// view, embed_view, look_click, collect, cta_click, film_start; any other name is refused):
+//   arrive = view (embed_view inside another site), open a look = look_click,
+//   add to the Atelier bag = collect, checkout click (shop link) = cta_click.
+// Every row carries the visit's session_id, so steps can be joined into one visit.
 export function trackShowroomEvent({ brandId, setSlug, itemSlug = null, eventType, meta = {} }) {
   if (ANALYTICS_OFF || !brandId || !eventType) return;
+  const tags = {};
+  if (TEST_TAG) tags.test = TEST_TAG;
+  if (IN_APP_BROWSER) tags.inapp = IN_APP_BROWSER;
+  const callerMeta = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {};
+  const body = JSON.stringify({
+    brand_id: brandId,
+    set_slug: setSlug,
+    item_slug: itemSlug,
+    event_type: eventType,
+    session_id: SESSION_ID,
+    meta: { ...callerMeta, ...tags }
+  });
   fetch(`${BASE_URL}/rest/v1/showroom_events`, {
     method: 'POST',
+    // keepalive lets the checkout click still arrive when the shop link replaces the page, which is
+    // what happens inside Instagram's browser. Only that step needs it, so a browser that refuses
+    // keepalive can lose at most that one row, never the others. No retry: a retry could count twice.
+    keepalive: eventType === 'cta_click',
     headers: {
       apikey: SUPABASE_KEY,
       Authorization: `Bearer ${SUPABASE_KEY}`,
       'Content-Type': 'application/json',
       Prefer: 'return=minimal'
     },
-    body: JSON.stringify({
-      brand_id: brandId,
-      set_slug: setSlug,
-      item_slug: itemSlug,
-      event_type: eventType,
-      session_id: SESSION_ID,
-      meta
-    })
+    body
   }).catch(() => {});
 }
 
@@ -491,13 +558,15 @@ export async function fetchBrandAnalytics(brandId) {
   if (!brandId || !adminToken) return null;
   try {
     const res = await fetch(
-      `${BASE_URL}/rest/v1/showroom_events?brand_id=eq.${encodeURIComponent(brandId)}&select=event_type,item_slug,created_at&order=created_at.desc&limit=500`,
+      `${BASE_URL}/rest/v1/showroom_events?brand_id=eq.${encodeURIComponent(brandId)}&select=event_type,item_slug,created_at,meta&order=created_at.desc&limit=500`,
       { headers: getHeaders(true) }
     );
     if (!res.ok) return null;
     const rows = await res.json();
-    const counts = { views: 0, lookClicks: 0, collects: 0, ctaClicks: 0, films: 0 };
+    const counts = { views: 0, lookClicks: 0, collects: 0, ctaClicks: 0, films: 0, testEventsSkipped: 0 };
     rows.forEach((r) => {
+      // Our own tagged test visits never count (A10).
+      if (r && r.meta && typeof r.meta === 'object' && r.meta.test) { counts.testEventsSkipped++; return; }
       if (r.event_type === 'view' || r.event_type === 'embed_view') counts.views++;
       else if (r.event_type === 'look_click') counts.lookClicks++;
       else if (r.event_type === 'collect') counts.collects++;

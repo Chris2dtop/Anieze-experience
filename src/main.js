@@ -5,6 +5,8 @@ import { ANIEZE_PRODUCTS, DEFAULT_LAYOUT_SLOTS, getSlotForIndex } from './produc
 import { createSharedMaterials } from './sets/materials.js';
 import { resolveSet, SET_REGISTRY } from './sets/index.js';
 import { createWalkerSystem } from './walkers.js';
+import { createVideoBudget, defaultMaxPlaying } from './video-budget.js';
+import { createHost } from './host.js';
 import { fetchBrandContext, hydrateSessionFromHash, whenSessionChecked, getAdminSession, trackShowroomEvent } from './supabase-sync.js';
 import { initAdminEditor } from './admin-editor.js';
 import { escapeHtml, safeExternalUrl, safeMediaUrl } from './safe.js';
@@ -15,6 +17,9 @@ const DEEP_LINK_LOOK = params.get('look') || null;
 const IS_RENDER = params.get('render') === '1';
 const IS_AUTOPLAY = params.get('autoplay') === '1';
 const CLEAN_SHOT = params.get('clean') === '1';
+const EXCLUDE_SLUGS = new Set((params.get('exclude') || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
+const REEL_TARGET_SEC = Math.max(0, Number(params.get('reel') || 0));
+const START_ANGLE = (params.get('startAngle') || '').trim().toLowerCase();
 const IS_EMBED = window.self !== window.top;
 const IS_MOBILE_UA = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(pointer: coarse)').matches;
 if (IS_RENDER || CLEAN_SHOT) document.body.classList.add('render-mode');
@@ -189,24 +194,71 @@ function getAdaptiveFov() {
   return portrait ? 56 : 44;
 }
 
+const MIN_EXPLORE_FOV = 26;
+const MAX_EXPLORE_FOV = 78;
+let userZoomFov = null;
+let lastViewportPortrait = window.innerHeight > window.innerWidth;
+
+function getEffectiveFov() {
+  if (mode !== 'explore' || userZoomFov === null) return getAdaptiveFov();
+  return THREE.MathUtils.clamp(userZoomFov, MIN_EXPLORE_FOV, MAX_EXPLORE_FOV);
+}
+
+function setExploreFov(nextFov) {
+  const clamped = THREE.MathUtils.clamp(Number(nextFov) || getAdaptiveFov(), MIN_EXPLORE_FOV, MAX_EXPLORE_FOV);
+  userZoomFov = clamped;
+  if (mode === 'explore') {
+    camera.fov = clamped;
+    camera.updateProjectionMatrix();
+  }
+  return clamped;
+}
+
+function computePinchedFov(startFovDeg, distanceRatio) {
+  const safeRatio = THREE.MathUtils.clamp(Number(distanceRatio) || 1, 0.25, 4.0);
+  const halfRad = THREE.MathUtils.degToRad(startFovDeg * 0.5);
+  const zoomedHalfRad = Math.atan(Math.tan(halfRad) / safeRatio);
+  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(zoomedHalfRad * 2), MIN_EXPLORE_FOV, MAX_EXPLORE_FOV);
+}
+
 const camera = new THREE.PerspectiveCamera(getAdaptiveFov(), window.innerWidth / window.innerHeight, 0.1, 140);
 camera.position.set(0, 1.72, 18.0);
+window.__getCameraFov = () => camera.fov;
 
 // ---------------------------------------------------------------------------
-// 2 & 3. Modular 3D Environment Set Engine (?set=atelier | ?set=courtyard)
+// 2 & 3. Modular 3D Environment Set Engine (?set=streetside | ?set=atelier | ?set=courtyard)
 // ---------------------------------------------------------------------------
-const SET_KEY = params.get('set') || 'atelier';
+// A link that names no room, or one that does not exist, opens on the street (Chris, 22 Dec 2026).
+const askedSet = String(params.get('set') || '').trim().toLowerCase();
+const SET_KEY = Object.hasOwn(SET_REGISTRY, askedSet) ? askedSet : 'streetside';
 const mats = createSharedMaterials();
 const { matDarkWall, matPlinth, matBronze, matRustGlow, matCaramelGlow } = mats;
 const gltfLoader = new GLTFLoader();
 const sculpturalForms = [];
+
+// A2 (M2.1): one shared video budget for screens, the walking model and the courtyard wall. Videos load only when
+// the visitor comes near; at most 2 play on phones, 3 on desktop. Off for video exports (?render=1): all play as before.
+// The walking model (lower priority) waits until the screens' videos are handed over (the video list, then the
+// brand's rows), so it never grabs a slot, and downloads, before the screens arrive. If the brand rows never come,
+// it is let in 15 s after the video list.
+let manifestScreensSettled = false;
+let brandRowsSettled = false;
+let lowPriorityFallback = false;
+const videoBudget = createVideoBudget({
+  maxPlaying: defaultMaxPlaying(),
+  enabled: !IS_RENDER,
+  lowPriorityReady: () => manifestScreensSettled && (brandRowsSettled || lowPriorityFallback)
+});
+window.__activeVideoCount = 0;
+window.__videoBudgetSnapshot = () => videoBudget.snapshot();
 
 const setDef = resolveSet(SET_KEY);
 const activeSet = setDef.build(scene, {
   isMobile: IS_MOBILE_UA,
   mats,
   gltfLoader,
-  sculpturalForms
+  sculpturalForms,
+  videoBudget
 });
 window.__activeSetId = activeSet.id;
 
@@ -216,7 +268,13 @@ const elToggleSet = document.getElementById('toggle-set');
 if (elToggleSet) {
   const keys = Object.keys(SET_REGISTRY);
   const nextKey = keys[(keys.indexOf(activeSet.id) + 1) % keys.length];
-  elToggleSet.textContent = `Set: ${activeSet.name} ⇄`;
+  const setWord = document.createElement('span'); // "Set: " on the toolbar, "Change room" in the phone menu
+  setWord.className = 'row-name';
+  setWord.textContent = 'Set: ';
+  const setName = document.createElement('span');
+  setName.className = 'row-value';
+  setName.textContent = `${activeSet.name} ⇄`;
+  elToggleSet.replaceChildren(setWord, setName);
   elToggleSet.addEventListener('click', () => {
     const nextParams = new URLSearchParams(window.location.search);
     nextParams.set('set', nextKey);
@@ -227,7 +285,10 @@ document.querySelectorAll('.zone-btn').forEach((btn) => {
   const zi = Number(btn.dataset.zone);
   if (activeSet.zoneLabels[zi]) {
     const parts = activeSet.zoneLabels[zi].split(' · ');
-    btn.textContent = `${parts[0]} ${parts[1]?.split(' ').pop() || ''}`.trim();
+    const num = document.createElement('span'); // computers only: the phone menu has room for the name alone
+    num.className = 'zone-num';
+    num.textContent = `${parts[0]} `;
+    btn.replaceChildren(num, parts[1]?.split(' ').pop() || '');
   }
 });
 
@@ -243,7 +304,11 @@ const STORAGE_KEY = `atelier_collected_${BRAND_SLUG}`;
 const collectedSet = new Set((() => {
   try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
 })());
-const walkerSystem = createWalkerSystem(scene, activeVideos);
+const walkerSystem = createWalkerSystem(scene, activeVideos, {
+  videoBudget,
+  setId: activeSet.id,
+  brandSlug: BRAND_SLUG
+});
 
 function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
   const words = String(text || '').trim().split(/\s+/).filter(Boolean);
@@ -396,6 +461,8 @@ function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures) {
 }
 
 function unlockAllVideos() {
+  // With the budget on, only the videos it wants start (it is the only code that plays them).
+  if (videoBudget.enabled) { videoBudget.unlock(); return; }
   activeVideos.forEach(v => {
     if (v.paused) v.play().catch(() => {});
   });
@@ -405,6 +472,7 @@ window.addEventListener('pointerdown', unlockAllVideos, { passive: true });
 
 function clearNodeVideo(node) {
   if (!node) return;
+  if (node.prod?.id) videoBudget.unregister(node.prod.id);
   if (node.videoEl) {
     try { node.videoEl.pause(); } catch {}
     const vIdx = activeVideos.indexOf(node.videoEl);
@@ -414,6 +482,8 @@ function clearNodeVideo(node) {
       node.videoEl.load();
     } catch {}
     node.videoEl = null;
+    node.videoAbsUrl = null;
+    node.pendingLabel = null;
   }
   if (node.videoTex) {
     node.videoTex.dispose();
@@ -428,25 +498,38 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
   const cleanVideoUrl = isBlob ? videoUrl : safeMediaUrl(videoUrl, '');
   if (!cleanVideoUrl) return;
 
+  // The same file handed over twice (the video list and the brand's row both name it, one as "./assets/..."):
+  // keep the player that has it, so the file is not downloaded a second time.
+  const absUrl = isBlob ? cleanVideoUrl : new URL(cleanVideoUrl, window.location.href).href;
+  if (!isBlob && node.videoEl && node.videoAbsUrl === absUrl) {
+    node.sourceLabel = node.videoTex ? label : node.sourceLabel;
+    node.pendingLabel = label;
+    return;
+  }
+
   clearNodeVideo(node);
 
+  // Budget-managed: no file and no autoplay until the budget picks this screen. A blob URL (admin's
+  // browser-only preview) stays outside the budget and plays at once.
+  const managed = videoBudget.enabled && !isBlob;
   const video = document.createElement('video');
-  video.src = cleanVideoUrl;
+  if (!managed) video.src = cleanVideoUrl;
   video.loop = true;
   video.muted = true;
   video.defaultMuted = true;
-  video.autoplay = true;
+  video.autoplay = !managed;
   video.playsInline = true;
   video.setAttribute('playsinline', '');
   video.setAttribute('webkit-playsinline', '');
   video.setAttribute('muted', '');
   video.crossOrigin = 'anonymous';
-  video.preload = IS_MOBILE_UA ? 'metadata' : 'auto';
+  video.preload = managed ? 'none' : (IS_MOBILE_UA ? 'metadata' : 'auto');
   node.videoEl = video;
+  node.videoAbsUrl = absUrl;
 
   video.addEventListener('canplay', () => {
     if (node.videoEl !== video || node.frontMat._disposed) return;
-    video.play().catch(() => {});
+    if (!managed) video.play().catch(() => {});
     const vTex = new THREE.VideoTexture(video);
     vTex.colorSpace = THREE.SRGBColorSpace;
     vTex.minFilter = THREE.LinearFilter;
@@ -461,10 +544,21 @@ function attachVideoToMonolith(productId, videoUrl, label = 'Custom Video') {
     node.frontMat.fog = false;
     node.frontMat.toneMapped = false;
     node.frontMat.needsUpdate = true;
-    node.sourceLabel = label;
+    node.sourceLabel = node.pendingLabel || label;
     if (!activeVideos.includes(video)) activeVideos.push(video);
   }, { once: true });
 
+  if (managed) {
+    const worldPos = new THREE.Vector3();
+    videoBudget.register(productId, {
+      video,
+      src: cleanVideoUrl,
+      kind: 'screen',
+      getPosition: () => node.group.getWorldPosition(worldPos),
+      isVisible: () => node.group.visible !== false
+    });
+    return;
+  }
   video.load();
 }
 
@@ -505,7 +599,7 @@ function spawnMonolithNode(prod, idx, total) {
   if (prod.scale && prod.scale !== 1) {
     group.scale.set(prod.scale, prod.scale, prod.scale);
   }
-  group.visible = prod.isVisible !== false;
+  group.visible = prod.isVisible !== false && !EXCLUDE_SLUGS.has(String(prod.id || '').toLowerCase());
 
   const isHero = Boolean(prod.isHero || prod.id === 'elara-trench' || (BRAND_SLUG === 'anieze' && idx === total - 1 && total === 6));
   const plinthW = isHero ? 2.65 : 1.78;
@@ -680,7 +774,97 @@ function rebuildCinemaTimeline() {
   const z1 = activeSet.zoneLabels[1] || '02 · Craft Corridor';
   const z2 = activeSet.zoneLabels[2] || '03 · Runway Vault';
 
-  if (BRAND_SLUG === 'anieze' && activeCatalog.length === 6 && activeCatalog[0]?.id === 'shiny-jagaban') {
+  if (REEL_TARGET_SEC > 0) {
+    const visibleProds = getVisibleProducts();
+    const introPos = START_ANGLE === 'atrium_diag'
+      ? new THREE.Vector3(2.8, 1.72, 16.0)
+      : new THREE.Vector3(0.0, 1.88, 19.2);
+    const introLook = START_ANGLE === 'atrium_diag'
+      ? new THREE.Vector3(-2.8, 1.65, 9.8)
+      : new THREE.Vector3(0.0, 1.65, 6.0);
+    const introMidPos = START_ANGLE === 'atrium_diag'
+      ? new THREE.Vector3(1.1, 1.72, 14.2)
+      : new THREE.Vector3(0.0, 1.78, 14.8);
+
+    const targetDur = Math.min(58.0, Math.max(20.0, REEL_TARGET_SEC - 2.0));
+    const introDur = 3.6;
+    const endcardTail = 4.0;
+    const n = Math.max(1, visibleProds.length);
+    const perSlot = (targetDur - introDur - endcardTail) / n;
+    const transitDur = Math.min(2.6, perSlot * 0.30);
+    const holdDur = Math.max(3.2, perSlot - transitDur);
+
+    const kfs = [
+      { t: 0.0, pos: introPos, look: introLook },
+      { t: introDur, pos: introMidPos, look: introLook }
+    ];
+    const syncs = [];
+    const beats = [
+      { t0: 0.3, t1: introDur - 0.1, slug: null, zone: z0, eyebrow: `${activeBrand.name} · Paris`, title: activeSet.introTitle || 'Enter the Paris Atelier', sub: 'Live display screens · Couture & Runway' }
+    ];
+
+    let lastShot = { pos: introMidPos, look: introLook };
+    visibleProds.forEach((prod, i) => {
+      const isHero = Boolean(prod.isHero || prod.id === 'elara-trench');
+      const dist = IS_VERTICAL ? (isHero ? 4.45 : 3.55) : (isHero ? 4.05 : 3.20);
+      const shot = monolithShot(prod, dist);
+      const tSlotStart = introDur + i * perSlot;
+      const tArrive = tSlotStart + transitDur;
+      const tHoldEnd = tArrive + holdDur;
+
+      if (i > 0) {
+        const prev = visibleProds[i - 1];
+        const midZ = Math.max(-20, Math.min(13, (prev.position[2] + prod.position[2]) / 2 + 1.5));
+        kfs.push({
+          t: tSlotStart + transitDur * 0.45,
+          pos: new THREE.Vector3(0.0, 1.74, midZ),
+          look: new THREE.Vector3(prod.position[0] * 0.35, 1.66, prod.position[2])
+        });
+      }
+
+      const driftX = prod.position[0] < 0 ? 0.12 : (prod.position[0] > 0 ? -0.12 : 0.0);
+      const lookTarget = isHero
+        ? new THREE.Vector3(prod.position[0] * 0.72, shot.look.y + 0.16, prod.position[2] - 0.6)
+        : shot.look;
+      kfs.push({ t: tArrive, pos: shot.pos, look: lookTarget });
+      kfs.push({ t: tHoldEnd, pos: shot.pos.clone().add(new THREE.Vector3(driftX, 0.04, -0.14)), look: lookTarget });
+
+      syncs.push({ t: Math.max(0, tArrive - 1.2), id: prod.id });
+      const beatZone = prod.position[2] > 3 ? z0 : (prod.position[2] > -10 ? z1 : z2);
+      const numStr = String(i + 1).padStart(2, '0');
+      beats.push({
+        t0: tArrive - 0.25,
+        t1: tHoldEnd,
+        slug: prod.id,
+        zone: beatZone,
+        eyebrow: `Piece ${numStr}${prod.price ? ' · ' + prod.price : ''}`,
+        title: prod.title || `Look ${numStr}`,
+        sub: prod.material || prod.story || activeBrand.tagline
+      });
+      lastShot = { pos: shot.pos, look: lookTarget };
+    });
+
+    // Final pull-back revealing both the angled finale screen and ANIEZE · DESIGNED IN PARIS
+    kfs.push({
+      t: targetDur - 1.4,
+      pos: new THREE.Vector3(0.3, 1.92, -16.8),
+      look: new THREE.Vector3(0.4, 2.75, -28.0)
+    });
+    kfs.push({
+      t: targetDur,
+      pos: new THREE.Vector3(0.2, 1.96, -16.4),
+      look: new THREE.Vector3(0.2, 2.85, -28.5)
+    });
+
+    ACTIVE_DURATION = targetDur;
+    window.__ACTIVE_DURATION = ACTIVE_DURATION;
+    CINEMA_KEYFRAMES = kfs;
+    VIDEO_SYNC_TRIGGERS = syncs;
+    CINEMA_BEATS = beats;
+    return;
+  }
+
+  if (BRAND_SLUG === 'anieze' && activeCatalog.length === 6 && activeCatalog[0]?.id === 'shiny-jagaban' && EXCLUDE_SLUGS.size === 0) {
     const pShots = activeCatalog.map((p, i) => {
       const baseDist = IS_VERTICAL ? (i === 5 ? 4.55 : 3.55) : (i === 5 ? 4.10 : 3.20);
       return monolithShot(p, baseDist);
@@ -724,7 +908,7 @@ function rebuildCinemaTimeline() {
       { t0: 35.6, t1: 44.5, slug: activeCatalog[2].id, zone: z1, eyebrow: 'Piece 03 · NOMAD Paris Runway', title: activeCatalog[2].title, sub: 'Structured leather moto · Floor-length draped wrap' },
       { t0: 49.8, t1: 57.8, slug: activeCatalog[3].id, zone: z1, eyebrow: 'Piece 04 · NOMAD Paris Runway', title: activeCatalog[3].title, sub: 'Hand-painted monochrome print · Wide tailored wool' },
       { t0: 65.0, t1: 74.0, slug: activeCatalog[4].id, zone: z2, eyebrow: 'Piece 05 · NOMAD Paris Runway', title: activeCatalog[4].title, sub: 'Agbada shoulder knit · Ribbed sand tailoring' },
-      { t0: 79.5, t1: 92.2, slug: activeCatalog[5].id, zone: z2, eyebrow: 'Piece 06 · €790 · Paris Atelier Finale', title: activeCatalog[5].title, sub: 'Full-length burnished lambskin · Live boutique film' }
+      { t0: 79.5, t1: 92.2, slug: activeCatalog[5].id, zone: z2, eyebrow: `Piece 06 · €790 · ${activeSet.name} Finale`, title: activeCatalog[5].title, sub: 'Full-length burnished lambskin · Live boutique film' }
     ];
     return;
   }
@@ -837,6 +1021,7 @@ let lookPointerId = null, lastX = 0, lastY = 0;
 let activeProductId = null;
 let showingAltImg = false;
 let targetCamPos = null, targetLookAt = null;
+let atPiece = false; // the arrows or a tap have taken the visitor to a piece, and they have not moved on yet
 let currentPieceIdx = -1;
 const keys = {};
 
@@ -886,20 +1071,119 @@ const elStepPrev = document.getElementById('step-prev');
 const elStepNext = document.getElementById('step-next');
 const elStepLabel = document.getElementById('step-label');
 
+// Rearrange existing controls on phone widths only. The room, movement and original handlers are unchanged.
+const phoneHud = window.matchMedia('(max-width: 820px), (pointer: coarse)');
+const elRoomMenu = document.getElementById('mobile-room-menu');
+const elRoomToggle = document.getElementById('mobile-room-toggle');
+const elZones = document.querySelector('.hud-center');
+const elAtelierTop = document.querySelector('.hud-top');
+const menuMoves = [
+  [elZones, document.getElementById('mobile-room-zones')],
+  [elToggleSet, document.getElementById('mobile-room-actions')],
+  [elToggleTour, document.getElementById('mobile-room-actions')],
+  [elToggleAudio, document.getElementById('mobile-room-actions')],
+  [document.getElementById('shop-pill-link'), document.getElementById('mobile-room-actions')],
+  // The piece sheet: Collect beside the photo, the copy link under the story, the shop button alone at the bottom.
+  [elBtnCollect, document.getElementById('drawer-collect')],
+  [elBtnShareLook, document.getElementById('drawer-share')]
+].map(([item, destination]) => {
+  const slot = document.createComment('desktop control position');
+  item.before(slot);
+  return { item, destination, slot };
+});
+const phoneHintKey = 'atelier_phone_movement_hint_seen';
+let phoneHintSeen = false;
+try { phoneHintSeen = sessionStorage.getItem(phoneHintKey) === '1'; } catch {}
+// The help text (the hint and the word under the joystick) goes with the first touch in the room; the menu keeps it.
 function dismissOnboard() {
-  if (elOnboard && !elOnboard.classList.contains('hidden')) {
-    elOnboard.classList.add('hidden');
+  // A look link opens on the piece sheet: keep the help for when the visitor reaches the room.
+  if (phoneHud.matches && elDrawer.classList.contains('open')) return;
+  window.removeEventListener('pointerdown', dismissOnboard, { capture: true });
+  window.removeEventListener('keydown', dismissOnboard);
+  if (phoneHud.matches && !phoneHintSeen) {
+    phoneHintSeen = true;
+    try { sessionStorage.setItem(phoneHintKey, '1'); } catch {}
   }
+  elOnboard?.classList.add('hidden');
+  document.body.classList.toggle('phone-hint-seen', phoneHintSeen);
 }
+function setRoomMenu(open, returnFocus = false) {
+  elRoomMenu.hidden = !open;
+  elRoomToggle.setAttribute('aria-expanded', String(open));
+  elRoomToggle.setAttribute('aria-label', open ? 'Close room menu' : 'Open room menu');
+  if (open) {
+    for (const key of Object.keys(keys)) keys[key] = false;
+    elRoomMenu.querySelector('button')?.focus({ preventScroll: true });
+  } else if (returnFocus) elRoomToggle.focus({ preventScroll: true });
+}
+function layoutRoomHud() {
+  const mobile = !IS_RENDER && !IS_AUTOPLAY && !CLEAN_SHOT && phoneHud.matches;
+  elAtelierTop.classList.toggle('mobile-room-hud', mobile);
+  elRoomToggle.hidden = !mobile;
+  if (!mobile) setRoomMenu(false);
+  for (const { item, destination, slot } of menuMoves) {
+    if (mobile && item.parentNode !== destination) destination.appendChild(item);
+    else if (!mobile && item.previousSibling !== slot) slot.after(item);
+  }
+  const setWord = elToggleSet?.querySelector('.row-name');
+  if (setWord) setWord.textContent = mobile ? 'Change room' : 'Set: ';
+  if (mobile && phoneHintSeen) elOnboard?.classList.add('hidden');
+  document.body.classList.toggle('phone-hint-seen', phoneHintSeen);
+}
+layoutRoomHud();
+phoneHud.addEventListener('change', layoutRoomHud);
+elRoomToggle.addEventListener('click', () => setRoomMenu(elRoomMenu.hidden, !elRoomMenu.hidden));
+elRoomMenu.addEventListener('click', event => {
+  if (event.target.closest('.zone-btn, #toggle-tour, #toggle-set')) setRoomMenu(false, true);
+});
+window.addEventListener('pointerdown', event => {
+  if (!elRoomMenu.hidden && !elRoomMenu.contains(event.target) && !elRoomToggle.contains(event.target)) setRoomMenu(false);
+}, { capture: true, passive: true });
 if (elOnboard) {
-  setTimeout(dismissOnboard, 5500);
-  window.addEventListener('pointerdown', dismissOnboard, { once: true, passive: true });
-  window.addEventListener('keydown', dismissOnboard, { once: true, passive: true });
+  if (!phoneHud.matches) setTimeout(() => elOnboard.classList.add('hidden'), 5500);
+  window.addEventListener('pointerdown', dismissOnboard, { capture: true, passive: true });
+  window.addEventListener('keydown', dismissOnboard, { passive: true });
 }
 
 const ambientAudio = new Audio('./assets/audio/tech_house_vibes.mp3');
 ambientAudio.loop = true;
 ambientAudio.volume = 0.35;
+
+// B2.1: Chris's real cut-out welcome clip, standing in the Atelier and Street-Side rooms (ANIEZE only; nothing for
+// ?render=1). A still until the visitor walks within 5 m, then the clip plays once through the shared video budget.
+// Quiet during the guided film and while a piece or the bag is open. The soundtrack dips while his voice is on.
+const host = createHost(scene, {
+  setId: activeSet.id,
+  brandSlug: BRAND_SLUG,
+  videoBudget,
+  isRender: IS_RENDER,
+  isActive: () => mode === 'explore' && !elDrawer?.classList.contains('open') && !elModal?.classList.contains('open'),
+  onVoiceChange: (on) => { ambientAudio.volume = on ? 0.1 : 0.35; },
+  onFaceRequest: () => faceChris(),
+  // On a phone the "Chris is here" button would sit on top of a piece the visitor has just been taken to.
+  hideMeet: () => phoneHud.matches && atPiece
+});
+// Turn the visitor to face Chris (the "Chris is here" button).
+function faceChris() {
+  targetCamPos = null;
+  atPiece = false;
+  yaw = Math.atan2(-(host.spot.x - camera.position.x), -(host.spot.z - camera.position.z));
+  pitch = -0.04;
+}
+// For the host check and its screenshots: stand the visitor at (x, z), facing Chris (or down the aisle).
+window.__host = host ? {
+  snapshot: () => host.snapshot(),
+  replay: () => host.replay(),
+  standAt: (x, z, face = true) => {
+    targetCamPos = null;
+    camera.position.set(x, 1.72, z);
+    if (face) faceChris(); else { yaw = 0; pitch = -0.04; }
+  },
+  tapPoint: () => {
+    const v = new THREE.Vector3(host.spot.x, host.spot.y + 1.15, host.spot.z).project(camera);
+    return { x: (v.x + 1) / 2 * window.innerWidth, y: (1 - v.y) / 2 * window.innerHeight };
+  }
+} : null;
 let audioPlaying = false;
 
 if (elToggleAudio) {
@@ -908,11 +1192,13 @@ if (elToggleAudio) {
       ambientAudio.pause();
       audioPlaying = false;
       elToggleAudio.classList.remove('playing');
+      elToggleAudio.setAttribute('aria-pressed', 'false');
       if (elAudioIcon) elAudioIcon.textContent = '🔇';
     } else {
       ambientAudio.play().then(() => {
         audioPlaying = true;
         elToggleAudio.classList.add('playing');
+        elToggleAudio.setAttribute('aria-pressed', 'true');
         if (elAudioIcon) elAudioIcon.textContent = '🔊';
       }).catch(() => {});
     }
@@ -989,6 +1275,7 @@ if (elJoystick && elJoyKnob) {
     joyVec.x = dx / maxR;
     joyVec.y = -dy / maxR;
     if (Math.abs(joyVec.x) > 0.08 || Math.abs(joyVec.y) > 0.08) {
+      atPiece = false;
       targetCamPos = null;
       targetLookAt = null;
     }
@@ -1071,6 +1358,14 @@ function renderLookbookGrid() {
 }
 updateProgressUI();
 
+// The visitor's own direction takes over when the walk to a piece ends: point it at the piece too, or the view snaps
+// back to where they looked before (after a look link: the end wall).
+function keepFacingTarget() {
+  const dir = targetLookAt.clone().sub(targetCamPos).normalize();
+  yaw = Math.atan2(-dir.x, -dir.z);
+  pitch = Math.asin(Math.max(-0.45, Math.min(0.45, dir.y)));
+}
+
 function focusPiece(idx, openDrawer = false) {
   const visibleProds = getVisibleProducts();
   if (!visibleProds.length) return;
@@ -1079,6 +1374,7 @@ function focusPiece(idx, openDrawer = false) {
   const p = visibleProds[safeIdx];
   const node = productNodes.get(p.id);
   if (!node) return;
+  atPiece = true;
 
   if (elStepLabel) elStepLabel.textContent = `${String(safeIdx + 1).padStart(2, '0')} / ${String(visibleProds.length).padStart(2, '0')}`;
   const portrait = window.innerHeight > window.innerWidth;
@@ -1087,10 +1383,7 @@ function focusPiece(idx, openDrawer = false) {
   const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), node.group.rotation.y);
   targetCamPos = new THREE.Vector3(node.group.position.x, 1.72, node.group.position.z).addScaledVector(forward, dist);
   targetLookAt = new THREE.Vector3(node.group.position.x, node.baseY - 0.08, node.group.position.z);
-
-  const dir = targetLookAt.clone().sub(targetCamPos).normalize();
-  yaw = Math.atan2(-dir.x, -dir.z);
-  pitch = Math.asin(Math.max(-0.45, Math.min(0.45, dir.y)));
+  keepFacingTarget();
 
   const zPos = node.group.position.z;
   const zoneIdx = zPos > 3 ? 0 : (zPos > -10 ? 1 : 2);
@@ -1115,7 +1408,17 @@ if (elStepPrev && elStepNext) {
   });
 }
 
+// The look open in the drawer (a ?look= link, a tap, the step buttons) keeps its screen video playing.
+let drawerPinnedId = null;
+const tourPinnedIds = new Set(); // filled by refreshTourPins (guided film)
+function setDrawerPin(id) {
+  if (drawerPinnedId && drawerPinnedId !== id && !tourPinnedIds.has(drawerPinnedId)) videoBudget.unpin(drawerPinnedId);
+  drawerPinnedId = id || null;
+  if (drawerPinnedId) videoBudget.pin(drawerPinnedId);
+}
+
 function closeProductDrawer() {
+  setDrawerPin(null);
   elDrawer.classList.remove('open');
   elDrawer.setAttribute('aria-hidden', 'true');
   activeProductId = null;
@@ -1126,6 +1429,8 @@ function openProductDrawer(id) {
   const node = productNodes.get(id);
   if (!node || !node.group.visible) return;
   activeProductId = id;
+  atPiece = true;
+  setDrawerPin(id);
   showingAltImg = false;
   const p = node.prod;
   const visibleProds = getVisibleProducts();
@@ -1134,7 +1439,11 @@ function openProductDrawer(id) {
     elStepLabel.textContent = `${String(currentPieceIdx + 1).padStart(2, '0')} / ${String(visibleProds.length).padStart(2, '0')}`;
   }
 
-  elDrawerIndex.textContent = `Piece ${p.index} · ${p.zone} · ${node.sourceLabel}`;
+  const where = document.createElement('span'); // computers only; phones show "Piece 01"
+  where.className = 'drawer-where';
+  where.textContent = ` · ${p.zone} · ${node.sourceLabel}`;
+  elDrawerIndex.replaceChildren(`Piece ${p.index}`, where);
+  document.getElementById('drawer-scroll').scrollTop = 0;
   const frontFb = getEditorialFallbackDataUrl(p, 'FRONT');
   elDrawerImg.dataset.fallbackSrc = frontFb;
   elDrawerImg.src = safeMediaUrl(p.frontImg, '') || frontFb;
@@ -1165,6 +1474,7 @@ function openProductDrawer(id) {
   const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), node.group.rotation.y);
   targetCamPos = new THREE.Vector3(node.group.position.x, 1.75, node.group.position.z).addScaledVector(forward, dist);
   targetLookAt = new THREE.Vector3(node.group.position.x, node.baseY, node.group.position.z);
+  keepFacingTarget();
 }
 
 elDrawerImg.addEventListener('error', () => {
@@ -1224,11 +1534,15 @@ const ZONE_VIEWS = [
 document.querySelectorAll('.zone-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     mode = 'explore';
+    userZoomFov = null;
+    camera.fov = getAdaptiveFov();
+    camera.updateProjectionMatrix();
     document.body.classList.remove('tour-active');
     elToggleTour.textContent = 'Watch Film';
     elCinemaOverlay.classList.remove('visible');
     elCinemaEndcard.classList.remove('show');
     closeProductDrawer();
+    atPiece = false;
     const idx = Number(btn.dataset.zone);
     document.querySelectorAll('.zone-btn').forEach(b => b.classList.toggle('active', b === btn));
     targetCamPos = ZONE_VIEWS[idx].pos.clone();
@@ -1241,12 +1555,16 @@ document.querySelectorAll('.zone-btn').forEach(btn => {
 elToggleTour.addEventListener('click', () => {
   if (mode === 'tour') {
     mode = 'explore';
+    camera.fov = getEffectiveFov();
+    camera.updateProjectionMatrix();
     document.body.classList.remove('tour-active');
     elToggleTour.textContent = 'Watch Film';
     elCinemaOverlay.classList.remove('visible');
     elCinemaEndcard.classList.remove('show');
   } else {
     mode = 'tour';
+    camera.fov = getAdaptiveFov();
+    camera.updateProjectionMatrix();
     tourTime = 0;
     document.body.classList.add('tour-active');
     closeProductDrawer();
@@ -1256,8 +1574,101 @@ elToggleTour.addEventListener('click', () => {
   }
 });
 
+const activeCanvasPointers = new Map();
+let pointerPinchStartDist = 0;
+let pointerPinchStartFov = camera.fov;
+let activeTouchPinch = false;
+let touchPinchStartDist = 0;
+let touchPinchStartFov = camera.fov;
+let gestureStartFov = camera.fov;
+let pinchSuppressTapUntil = 0;
+
+function getTargetTouchDist(touches) {
+  if (!touches || touches.length < 2) return 0;
+  return Math.hypot(touches[1].clientX - touches[0].clientX, touches[1].clientY - touches[0].clientY);
+}
+
+renderer.domElement.addEventListener('touchstart', (e) => {
+  if (mode !== 'explore') return;
+  if (e.targetTouches.length >= 2) {
+    if (e.cancelable) e.preventDefault();
+    dismissOnboard();
+    lookPointerId = null;
+    activeTouchPinch = true;
+    pinchSuppressTapUntil = performance.now() + 260;
+    touchPinchStartDist = Math.max(8, getTargetTouchDist(e.targetTouches));
+    touchPinchStartFov = camera.fov;
+  }
+}, { passive: false });
+
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (!activeTouchPinch || mode !== 'explore') return;
+  if (e.targetTouches.length >= 2) {
+    if (e.cancelable) e.preventDefault();
+    lookPointerId = null;
+    pinchSuppressTapUntil = performance.now() + 260;
+    const dist = getTargetTouchDist(e.targetTouches);
+    if (dist > 0 && touchPinchStartDist > 0) {
+      setExploreFov(computePinchedFov(touchPinchStartFov, dist / touchPinchStartDist));
+    }
+  }
+}, { passive: false });
+
+const endTouchPinch = (e) => {
+  if (!activeTouchPinch) return;
+  if (!e.targetTouches || e.targetTouches.length < 2) {
+    activeTouchPinch = false;
+    lookPointerId = null;
+    pinchSuppressTapUntil = performance.now() + 260;
+  }
+};
+renderer.domElement.addEventListener('touchend', endTouchPinch, { passive: true });
+renderer.domElement.addEventListener('touchcancel', endTouchPinch, { passive: true });
+
+// WebKit / Instagram WKWebView native GestureEvent fallback & bounce guard
+renderer.domElement.addEventListener('gesturestart', (e) => {
+  if (e.cancelable) e.preventDefault();
+  if (mode === 'explore') {
+    gestureStartFov = camera.fov;
+    lookPointerId = null;
+    pinchSuppressTapUntil = performance.now() + 260;
+  }
+}, { passive: false });
+renderer.domElement.addEventListener('gesturechange', (e) => {
+  if (e.cancelable) e.preventDefault();
+  if (!activeTouchPinch && mode === 'explore' && typeof e.scale === 'number' && e.scale > 0) {
+    lookPointerId = null;
+    pinchSuppressTapUntil = performance.now() + 260;
+    setExploreFov(computePinchedFov(gestureStartFov, e.scale));
+  }
+}, { passive: false });
+renderer.domElement.addEventListener('gestureend', (e) => {
+  if (e.cancelable) e.preventDefault();
+  pinchSuppressTapUntil = performance.now() + 260;
+}, { passive: false });
+
+// Trackpad / wheel zoom for desktop
+renderer.domElement.addEventListener('wheel', (e) => {
+  if (mode !== 'explore') return;
+  e.preventDefault();
+  const factor = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018));
+  setExploreFov(computePinchedFov(camera.fov, factor));
+}, { passive: false });
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (mode !== 'explore' || e.pointerId === joyPointerId || lookPointerId !== null) return;
+  if (mode !== 'explore' || e.pointerId === joyPointerId) return;
+  activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activeCanvasPointers.size >= 2 || activeTouchPinch) {
+    lookPointerId = null;
+    pinchSuppressTapUntil = performance.now() + 260;
+    const pts = [...activeCanvasPointers.values()];
+    if (pts.length >= 2) {
+      pointerPinchStartDist = Math.max(8, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      pointerPinchStartFov = camera.fov;
+    }
+    return;
+  }
+  if (lookPointerId !== null) return;
   lookPointerId = e.pointerId;
   lastX = e.clientX;
   lastY = e.clientY;
@@ -1265,28 +1676,48 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   renderer.domElement.dataset.downY = e.clientY;
 });
 window.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== lookPointerId || mode !== 'explore') return;
+  if (activeCanvasPointers.has(e.pointerId)) {
+    activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  if (mode === 'explore' && activeCanvasPointers.size >= 2) {
+    lookPointerId = null;
+    pinchSuppressTapUntil = performance.now() + 260;
+    if (!activeTouchPinch && pointerPinchStartDist > 0) {
+      const pts = [...activeCanvasPointers.values()];
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      if (dist > 0) {
+        setExploreFov(computePinchedFov(pointerPinchStartFov, dist / pointerPinchStartDist));
+      }
+    }
+    return;
+  }
+  if (e.pointerId !== lookPointerId || mode !== 'explore' || activeTouchPinch) return;
   const dx = e.clientX - lastX;
   const dy = e.clientY - lastY;
   lastX = e.clientX;
   lastY = e.clientY;
   targetCamPos = null;
+  atPiece = false;
   const sens = IS_MOBILE_UA ? 0.0046 : 0.0032;
   yaw -= dx * sens;
   pitch = Math.max(-0.45, Math.min(0.45, pitch - dy * (sens * 0.78)));
 });
 const endLook = (e) => {
+  activeCanvasPointers.delete(e.pointerId);
+  if (activeCanvasPointers.size < 2) pointerPinchStartDist = 0;
   if (e.pointerId !== lookPointerId) return;
   lookPointerId = null;
   const moved = Math.hypot(
     e.clientX - Number(renderer.domElement.dataset.downX || 0),
     e.clientY - Number(renderer.domElement.dataset.downY || 0)
   );
-  if (moved < 10 && mode === 'explore') {
+  if (moved < 10 && mode === 'explore' && !activeTouchPinch && performance.now() >= pinchSuppressTapUntil) {
     pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
     pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects(interactables, false);
+    // A tap on Chris replays his welcome (unless a product screen is in front of him).
+    if (host && host.handleTap(raycaster, hits.length ? hits[0].distance : Infinity)) return;
     if (hits.length > 0 && hits[0].object.userData.productId) {
       const hitNode = productNodes.get(hits[0].object.userData.productId);
       if (hitNode && hitNode.group.visible) {
@@ -1296,9 +1727,17 @@ const endLook = (e) => {
   }
 };
 window.addEventListener('pointerup', endLook);
-window.addEventListener('pointercancel', () => { lookPointerId = null; });
+window.addEventListener('pointercancel', (e) => {
+  activeCanvasPointers.delete(e.pointerId);
+  if (activeCanvasPointers.size < 2) pointerPinchStartDist = 0;
+  if (e.pointerId === lookPointerId) lookPointerId = null;
+});
 
 window.addEventListener('keydown', (e) => {
+  if (!elRoomMenu.hidden) {
+    if (e.code === 'Escape') { e.preventDefault(); setRoomMenu(false, true); }
+    return;
+  }
   keys[e.code] = true;
   if (e.code === 'Escape') {
     closeProductDrawer();
@@ -1308,8 +1747,13 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 window.addEventListener('resize', () => {
+  const nowPortrait = window.innerHeight > window.innerWidth;
+  if (nowPortrait !== lastViewportPortrait) {
+    lastViewportPortrait = nowPortrait;
+    userZoomFov = null;
+  }
   camera.aspect = window.innerWidth / window.innerHeight;
-  camera.fov = getAdaptiveFov();
+  camera.fov = getEffectiveFov();
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
@@ -1398,7 +1842,7 @@ function buildCatalogItemFromRow(row, idx, total) {
   };
 }
 
-fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: activeSet.decor, walkers: walkerSystem }).then(({ brand, items, connected, decor }) => {
+const brandContextDone = fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: activeSet.decor, walkers: walkerSystem }).then(({ brand, items, connected, decor }) => {
   window.__supabaseConnected = connected;
   if (brand) {
     applyBrandIdentity(brand);
@@ -1444,18 +1888,35 @@ fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: activeSet.decor, walkers: w
       const bySlug = new Map(monolithRows.map(r => [r.slug, r]));
       productNodes.forEach((node, slug) => {
         const row = bySlug.get(slug);
-        if (!row || row.is_visible === false) {
+        if (!row || row.is_visible === false || EXCLUDE_SLUGS.has(String(slug || '').toLowerCase())) {
           node.group.visible = false;
           return;
         }
         node.group.visible = true;
-        if (Number.isFinite(Number(row.pos_x)) && Number.isFinite(Number(row.pos_y)) && Number.isFinite(Number(row.pos_z))) {
-          node.group.position.set(Number(row.pos_x), Number(row.pos_y), Number(row.pos_z));
-          node.prod.position = [Number(row.pos_x), Number(row.pos_y), Number(row.pos_z)];
-        }
-        if (Number.isFinite(Number(row.rot_y))) {
-          node.group.rotation.y = Number(row.rot_y);
-          node.prod.rotationY = Number(row.rot_y);
+        const px = Number(row.pos_x);
+        const py = Number(row.pos_y);
+        const pz = Number(row.pos_z);
+        const ry = Number(row.rot_y);
+        const setOverride = activeSet.productOverrides?.[slug];
+        const isLegacyCenteredFinale = slug === 'elara-trench'
+          && Number.isFinite(px) && Number.isFinite(pz)
+          && Math.abs(px) < 0.05 && Math.abs(pz + 24.0) < 0.25
+          && (!Number.isFinite(ry) || Math.abs(ry) < 0.05);
+
+        if (isLegacyCenteredFinale && setOverride) {
+          node.group.position.set(setOverride.position[0], setOverride.position[1], setOverride.position[2]);
+          node.prod.position = [...setOverride.position];
+          node.group.rotation.y = setOverride.rotationY;
+          node.prod.rotationY = setOverride.rotationY;
+        } else {
+          if (Number.isFinite(px) && Number.isFinite(py) && Number.isFinite(pz)) {
+            node.group.position.set(px, py, pz);
+            node.prod.position = [px, py, pz];
+          }
+          if (Number.isFinite(ry)) {
+            node.group.rotation.y = ry;
+            node.prod.rotationY = ry;
+          }
         }
         if (row.scale && Number(row.scale) !== 1) node.group.scale.set(Number(row.scale), Number(row.scale), Number(row.scale));
         if (row.title) node.prod.title = row.title;
@@ -1529,19 +1990,23 @@ fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: activeSet.decor, walkers: w
   }
 }).catch(() => {});
 
-fetch('./assets/videos/manifest.json')
+const manifestScreensDone = fetch('./assets/videos/manifest.json')
   .then(r => r.ok ? r.json() : null)
   .then(manifest => {
     if (!manifest || !manifest.screens || BRAND_SLUG !== 'anieze') return;
-    Object.entries(manifest.screens).forEach(([id, cfg]) => {
-      if (cfg && cfg.video) {
-        fetch(cfg.video, { method: 'HEAD' }).then(res => {
-          if (res.ok) attachVideoToMonolith(id, cfg.video, cfg.sourceLabel || 'Video Loop');
-        }).catch(() => {});
-      }
-    });
+    return Promise.allSettled(Object.entries(manifest.screens).map(([id, cfg]) => {
+      if (!cfg || !cfg.video) return null;
+      return fetch(cfg.video, { method: 'HEAD' }).then(res => {
+        if (res.ok) attachVideoToMonolith(id, cfg.video, cfg.sourceLabel || 'Video Loop');
+      }).catch(() => {});
+    }));
   })
   .catch(() => {});
+manifestScreensDone.then(() => {
+  manifestScreensSettled = true;
+  setTimeout(() => { lowPriorityFallback = true; }, 15000);
+});
+brandContextDone.then(() => { brandRowsSettled = true; });
 
 // ---------------------------------------------------------------------------
 // 7. Scene Update & Deterministic Frame-Stepping Hook
@@ -1573,7 +2038,8 @@ function updateSceneAtTime(t) {
         if (node && node.videoEl && node.group.visible) {
           try {
             node.videoEl.currentTime = 0;
-            node.videoEl.play().catch(() => {});
+            // With the budget on, the screen is pinned (see refreshTourPins) and the budget plays it.
+            if (!videoBudget.enabled) node.videoEl.play().catch(() => {});
           } catch {}
         }
       }
@@ -1621,9 +2087,54 @@ window.__tourTime = 0;
 window.__tourDone = false;
 window.__atelierReady = true;
 
+// Guided film: the screen the film is showing and the next one (3 s ahead, so it has loaded) are pinned.
+function refreshTourPins() {
+  const want = new Set();
+  if (mode === 'tour') {
+    let current = null;
+    let next = null;
+    VIDEO_SYNC_TRIGGERS.forEach((tr) => {
+      if (tr.t <= tourTime && (!current || tr.t >= current.t)) current = tr;
+      if (tr.t > tourTime && tr.t - tourTime <= 3 && (!next || tr.t < next.t)) next = tr;
+    });
+    [current, next].forEach((tr) => {
+      const node = tr && productNodes.get(tr.id);
+      if (node && node.group.visible) want.add(tr.id);
+    });
+  }
+  tourPinnedIds.forEach((id) => {
+    if (!want.has(id)) {
+      tourPinnedIds.delete(id);
+      if (id !== drawerPinnedId) videoBudget.unpin(id);
+    }
+  });
+  want.forEach((id) => {
+    if (!tourPinnedIds.has(id)) { tourPinnedIds.add(id); videoBudget.pin(id); }
+  });
+}
+
+// The budget decides 4 times a second, not every frame.
+let lastBudgetTick = -Infinity;
+function tickVideoBudget() {
+  if (!videoBudget.enabled) return;
+  const now = performance.now();
+  if (now - lastBudgetTick < 250) return;
+  lastBudgetTick = now;
+  refreshTourPins();
+  videoBudget.update(camera.position);
+  window.__activeVideoCount = videoBudget.playingCount();
+}
+
 const clock = new THREE.Clock();
+let roomGraphicsLost = false;
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  roomGraphicsLost = true;
+  ambientAudio.pause();
+  for (const { id } of videoBudget.snapshot()) videoBudget.unregister(id);
+  for (const video of activeVideos) video.pause?.();
+}, { once: true });
 function animate() {
-  if (IS_RENDER && !IS_AUTOPLAY) return;
+  if ((IS_RENDER && !IS_AUTOPLAY) || roomGraphicsLost) return;
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock.getDelta());
   const elapsed = clock.getElapsedTime();
@@ -1666,6 +2177,8 @@ function animate() {
       camera.lookAt(camera.position.clone().add(lookDir));
     }
   }
+  if (host) host.update(dt, camera);
+  tickVideoBudget();
   renderer.render(scene, camera);
 }
 

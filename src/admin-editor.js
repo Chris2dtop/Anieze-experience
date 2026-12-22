@@ -139,7 +139,7 @@ export function initAdminEditor({
         <button id="adm-reset" type="button" style="padding:7px 10px;border:1px solid rgba(255,255,255,0.22);border-radius:8px;background:transparent;color:#e5ddd6;cursor:pointer;font-size:11.5px;" title="Reset screen back to its last saved spot">Reset</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px;">
-        <button id="adm-swap-video" type="button" style="flex:1;padding:7px 8px;border:1px solid rgba(255,255,255,0.2);border-radius:8px;background:rgba(255,255,255,0.06);color:#e5ddd6;cursor:pointer;font-size:11px;">Swap Screen Video (.mp4)</button>
+        <button id="adm-swap-video" type="button" style="flex:1;padding:7px 8px;border:1px solid rgba(255,255,255,0.2);border-radius:8px;background:rgba(255,255,255,0.06);color:#e5ddd6;cursor:pointer;font-size:11px;">Preview Video (.mp4 · browser only)</button>
         <input id="adm-swap-video-input" type="file" accept="video/mp4,video/webm" style="display:none;" />
       </div>
       <div style="display:flex;gap:8px;">
@@ -150,6 +150,7 @@ export function initAdminEditor({
 
     <!-- TAB 2: WALL GALLERY & SCENE COLLECTIONS (v1.1) -->
     <div id="adm-pane-decor" style="display:none;">
+      ${!decorApi ? `<div id="adm-decor-note" style="font-size:11px;color:#bfb8b2;background:rgba(255,255,255,0.05);padding:6px 8px;border-radius:7px;margin-bottom:8px;line-height:1.35;">Wall gallery &amp; room collections apply to Courtyard and Street-Side (Walkers toggle still saves when signed in).</div>` : ''}
       <div style="font-size:11px;color:#cf8c52;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Scene Collections</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:10px;">
         <label style="display:flex;align-items:center;gap:6px;background:rgba(255,255,255,0.05);padding:6px 7px;border-radius:7px;font-size:11px;cursor:pointer;">
@@ -180,7 +181,7 @@ export function initAdminEditor({
         ${slotOptsHtml}
       </select>
       <div style="display:flex;gap:6px;margin-bottom:6px;">
-        <button id="adm-decor-upload" type="button" style="flex:1;padding:7px 8px;border:none;border-radius:8px;background:#cf8c52;color:#120d0a;font-weight:700;cursor:pointer;font-size:11px;">Upload Wall Photo</button>
+        <button id="adm-decor-upload" type="button" style="flex:1;padding:7px 8px;border:none;border-radius:8px;background:#cf8c52;color:#120d0a;font-weight:700;cursor:pointer;font-size:11px;">Upload Photo (browser only)</button>
         <button id="adm-decor-clear" type="button" style="padding:7px 9px;border:1px solid rgba(255,255,255,0.22);border-radius:8px;background:transparent;color:#ffd6d2;cursor:pointer;font-size:11px;">Hide Bay</button>
         <input id="adm-decor-file" type="file" accept="image/*" style="display:none;" />
       </div>
@@ -208,14 +209,15 @@ export function initAdminEditor({
     <!-- TAB 4: MARKETING VIDEO EXPORT ENGINE -->
     <div id="adm-pane-export" style="display:none;">
       <div style="font-size:11px;color:#cf8c52;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:6px;">Marketing Export Engine</div>
-      <p style="margin:0 0 8px;font-size:11px;color:#bfb8b2;line-height:1.45;">Render cinema-grade 16:9 + 3-part 9:16 TikTok/Reels launch videos directly from this live 3D set.</p>
+      <p style="margin:0 0 6px;font-size:11px;color:#bfb8b2;line-height:1.45;">Render cinema-grade 16:9 + 3-part 9:16 TikTok/Reels launch videos directly from this live 3D set.</p>
+      <p style="margin:0 0 8px;font-size:10.5px;color:#a89f97;line-height:1.4;">Queue logs requests only (no cloud render worker yet) — run the CLI command below locally to render MP4s.</p>
       <label style="display:block;font-size:11px;color:#bfb8b2;margin-bottom:4px;">Export Bundle</label>
       <select id="adm-export-format" style="width:100%;padding:7px 8px;border-radius:8px;background:#1e1815;color:#fff;border:1px solid rgba(255,255,255,0.18);margin-bottom:8px;">
         <option value="all_formats">All Formats (16:9 + 3-Part 9:16)</option>
         <option value="9x16_3part_bundle">9:16 Vertical 3-Part Reels Series</option>
         <option value="16x9_full">16:9 Widescreen Hero Film (1080p)</option>
       </select>
-      <button id="adm-queue-export" type="button" style="width:100%;padding:9px;border:none;border-radius:9px;background:#cf8c52;color:#120d0a;font-weight:700;cursor:pointer;margin-bottom:8px;">Queue Video Export Job</button>
+      <button id="adm-queue-export" type="button" style="width:100%;padding:9px;border:none;border-radius:9px;background:#cf8c52;color:#120d0a;font-weight:700;cursor:pointer;margin-bottom:8px;">Log Export Request (Use CLI Below)</button>
       <div style="font-size:10.5px;color:#aaa;margin-bottom:4px;">Local / Worker CLI Command:</div>
       <code id="adm-export-cli" style="display:block;padding:7px;border-radius:7px;background:#1e1815;color:#f4e6d8;font-size:10.5px;word-break:break-all;margin-bottom:8px;"></code>
       <div id="adm-jobs-list" style="font-size:11px;color:#bfb8b2;"></div>
@@ -334,6 +336,18 @@ export function initAdminEditor({
       decorApi.setSlotImage(elSlot.value, safeUrl);
       elDecorUrl.value = '';
       scheduleDecorSave(`Updated ${elSlot.value}`);
+    });
+  } else {
+    [
+      '#col-lowerWalls', '#col-upperWalls', '#col-planters', '#col-busts',
+      '#adm-decor-preset', '#adm-decor-slot', '#adm-decor-upload',
+      '#adm-decor-clear', '#adm-decor-url', '#adm-decor-apply-url'
+    ].forEach((sel) => {
+      const el = panel.querySelector(sel);
+      if (el) {
+        el.disabled = true;
+        el.style.opacity = '0.45';
+      }
     });
   }
   const cbWalkers = panel.querySelector('#col-walkers');
@@ -473,7 +487,7 @@ export function initAdminEditor({
     elStatus.textContent = 'Queueing...';
     try {
       await queueRenderJob({ brandId: brandRef.id, setSlug: activeSetId, format });
-      elStatus.textContent = 'Export queued ✓';
+      elStatus.textContent = 'Request logged · run CLI below';
       refreshJobs();
     } catch (err) {
       elStatus.textContent = err.message.slice(0, 32);
@@ -489,7 +503,7 @@ export function initAdminEditor({
     if (!file || !selectedSlug || !attachVideoToMonolith) return;
     const blobUrl = URL.createObjectURL(file);
     attachVideoToMonolith(selectedSlug, blobUrl, file.name);
-    elStatus.textContent = `Playing ${file.name.slice(0, 14)}`;
+    elStatus.textContent = `Browser preview only · ${file.name.slice(0, 14)}`;
   });
 
   function updateVisibilityUI(isVisible) {
@@ -523,6 +537,10 @@ export function initAdminEditor({
         <div style="display:flex;gap:6px;">
           <button id="adm-login" type="button" style="flex:1;padding:7px;border:1px solid #cf8c52;border-radius:7px;background:rgba(207,140,82,0.22);color:#fff;font-weight:600;cursor:pointer;">Sign In</button>
           <button id="adm-signup" type="button" style="flex:1;padding:7px;border:1px solid rgba(255,255,255,0.25);border-radius:7px;background:transparent;color:#e5ddd6;font-weight:500;cursor:pointer;">Create Account</button>
+        </div>
+        <div style="margin-top:6px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#a89f97;">
+          <span>Signed-out edits preview locally</span>
+          <a id="adm-forgot-link" href="./onboarding.html" style="color:#cf8c52;text-decoration:none;">Forgot password?</a>
         </div>
       `;
       elAuthBox.querySelector('#adm-login').addEventListener('click', async () => {
@@ -729,7 +747,11 @@ export function initAdminEditor({
         scale: Number(elScale.value),
         is_visible: node ? node.group.visible !== false : true
       };
-      await saveItemTransform(activeSetId, selectedSlug, payload, brandRef.id);
+      const savedRows = await saveItemTransform(activeSetId, selectedSlug, payload, brandRef.id);
+      if (!Array.isArray(savedRows) || savedRows.length < 1) {
+        elStatus.textContent = 'Not saved (0 rows matched)';
+        return;
+      }
       baselineTransforms.set(selectedSlug, {
         x: payload.pos_x,
         y: payload.pos_y,
@@ -773,6 +795,12 @@ export function initAdminEditor({
       if (updatedBrand) {
         brandRef = updatedBrand;
         updateEmbedAndCli();
+      }
+      elSelect.innerHTML = Array.from(productNodes.entries()).map(([id, node]) =>
+        `<option value="${escapeHtml(id)}">${escapeHtml(node.prod.index)} · ${escapeHtml(node.prod.title)}</option>`
+      ).join('');
+      if (!selectedSlug || !productNodes.has(selectedSlug)) {
+        selectedSlug = productNodes.keys().next().value || null;
       }
       captureBaselines();
       if (selectedSlug) selectItem(selectedSlug);

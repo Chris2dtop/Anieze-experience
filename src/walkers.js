@@ -117,12 +117,49 @@ export function createChromaKeyMaterial(map, threshold = 0.14, smoothness = 0.10
   });
 }
 
-export function createWalkerSystem(scene, activeVideos) {
+export function createWalkerSystem(scene, activeVideos, { videoBudget = null, setId = null, brandSlug: brandOpt = null } = {}) {
   const walkers = [];
   window.__walkers = walkers;
   const texLoader = new THREE.TextureLoader();
   const urlParams = new URLSearchParams(window.location.search);
   const isSteppedRender = urlParams.get('render') === '1' && urlParams.get('autoplay') !== '1';
+  // A2: with the shared budget on, the walking model's video loads and plays only when the budget gives it a slot
+  // (after the screens: priority 1), and the model is hidden while its video is not playing (no frozen cut-out).
+  // Phone tweak (Chris, 9 Dec): the walking model ranks by the nearest point of its route (it keeps its slot while it
+  // walks away and back), and competes with the screens by distance: at the entrance it takes the 2nd phone slot.
+  // Copies of the same clip (placeholders elsewhere in the room) share ONE <video>: one download, one slot, and
+  // every copy shows while that video plays. The budget holds new starts until the walker list has been read.
+  // A copy marked "placeholder" in the manifest never takes a product screen's slot on phones (2 slots): while the
+  // visitor is nearest that copy, the walker asks only for a spare slot there (desktop, 3 slots: by distance).
+  // Likewise on phones once the visitor has walked on past the far end of the route (the model is behind them),
+  // so the corridor screens ahead get both phone slots.
+  const budgetOn = Boolean(videoBudget && videoBudget.enabled);
+  let walkersVisible = true;
+  const sharedByUrl = new Map(); // video url -> { video, tex, routes: [{ start, end, placeholder }], nearestPlaceholder }
+  const shownSincePlay = new Set(); // videos that have shown a frame since they last started playing
+  if (budgetOn) videoBudget.hold('walkers', 5000);
+  // The room and brand come from main.js (falling back to the address for older callers).
+  const activeSetId = String(setId || window.__activeSetId || urlParams.get('set') || 'atelier').toLowerCase();
+  const brandSlug = String(brandOpt || urlParams.get('brand') || 'anieze').toLowerCase();
+  const tmpA = new THREE.Vector3();
+  const tmpB = new THREE.Vector3();
+  function nearestRoutePoint(shared, cam, out) {
+    let best = Infinity;
+    shared.routes.forEach(({ start, end, placeholder }) => {
+      let pastEnd = false;
+      if (!cam) { tmpA.copy(start); } else {
+        tmpB.subVectors(end, start);
+        const len2 = tmpB.lengthSq();
+        const raw = len2 > 0 ? ((cam.x - start.x) * tmpB.x + (cam.z - start.z) * tmpB.z) / len2 : 0;
+        pastEnd = raw > 1; // the visitor has walked on past the far end of this route: the model is behind them
+        tmpA.copy(start).addScaledVector(tmpB, Math.min(1, Math.max(0, raw)));
+      }
+      tmpA.y = start.y + 1.0;
+      const d = cam ? Math.hypot(tmpA.x - cam.x, tmpA.z - cam.z) : 0;
+      if (d < best) { best = d; out.copy(tmpA); shared.nearestPlaceholder = placeholder; shared.nearestPastEnd = pastEnd; }
+    });
+    return out;
+  }
 
   // Soft grounded floor contact shadow texture
   const sCanvas = document.createElement('canvas');
@@ -158,19 +195,32 @@ export function createWalkerSystem(scene, activeVideos) {
     let videoTex = null;
     const isStackedAlpha = cfg.mode === 'stacked_alpha';
 
-    if (videoUrl) {
+    const walkerId = `walker:${cfg.id || walkers.length}`;
+    const startPos = new THREE.Vector3(...(cfg.start || [-0.8, 0.02, 11.5]));
+    const endPos = new THREE.Vector3(...(cfg.end || [-0.8, 0.02, -10.0]));
+    const shared = budgetOn && videoUrl ? sharedByUrl.get(videoUrl) : null;
+    let registerShared = false;
+    if (shared) {
+      // Another copy of a clip already in the room: reuse its player and picture (no second download, no extra slot).
+      videoEl = shared.video;
+      videoTex = shared.tex;
+      shared.routes.push({ start: startPos, end: endPos, placeholder: Boolean(cfg.placeholder) });
+      mat = isStackedAlpha
+        ? createStackedAlphaMaterial(videoTex, { widthPx: cfg.widthPx ?? 720, heightPx: cfg.heightPx ?? 1280, gutterPx: cfg.gutterPx ?? 8 })
+        : createChromaKeyMaterial(videoTex, cfg.threshold ?? 0.14, cfg.smoothness ?? 0.10, cfg.spillStrength ?? 0.85);
+    } else if (videoUrl) {
       const video = document.createElement('video');
-      video.src = videoUrl;
+      if (!budgetOn) video.src = videoUrl;
       video.loop = true;
       video.muted = true;
       video.defaultMuted = true;
-      video.autoplay = !isSteppedRender;
+      video.autoplay = !isSteppedRender && !budgetOn;
       video.playsInline = true;
       video.setAttribute('playsinline', '');
       video.setAttribute('webkit-playsinline', '');
       video.setAttribute('muted', '');
       video.crossOrigin = 'anonymous';
-      video.preload = 'auto';
+      video.preload = budgetOn ? 'none' : 'auto';
       videoEl = video;
 
       if (!activeVideos.includes(video)) activeVideos.push(video);
@@ -194,7 +244,11 @@ export function createWalkerSystem(scene, activeVideos) {
             cfg.spillStrength ?? 0.85
           );
 
-      if (!isSteppedRender) {
+      if (budgetOn) {
+        // Registered below (once per clip), with the nearest point of all its copies' routes.
+        sharedByUrl.set(videoUrl, { video, tex: vTex, routes: [{ start: startPos, end: endPos, placeholder: Boolean(cfg.placeholder) }], nearestPlaceholder: false, nearestPastEnd: false });
+        registerShared = true;
+      } else if (!isSteppedRender) {
         const tryPlay = () => { video.play().catch(() => {}); };
         video.addEventListener('canplay', tryPlay, { once: true });
         video.addEventListener('loadeddata', tryPlay, { once: true });
@@ -225,12 +279,26 @@ export function createWalkerSystem(scene, activeVideos) {
     plane.position.y = height / 2 - 0.10;
     plane.renderOrder = 5;
     plane.frustumCulled = false;
+    if (cfg.mirror) plane.scale.x = -1; // a mirrored copy, so two copies of one clip do not look identical
     group.add(plane);
 
-    const startPos = new THREE.Vector3(...(cfg.start || [-0.8, 0.02, 11.5]));
-    const endPos = new THREE.Vector3(...(cfg.end || [-0.8, 0.02, -10.0]));
     group.position.copy(startPos);
     scene.add(group);
+
+    if (budgetOn && videoEl) group.visible = false; // shown once its video plays
+    if (registerShared) {
+      const entry = sharedByUrl.get(videoUrl);
+      const rankPos = new THREE.Vector3();
+      videoBudget.register(walkerId, {
+        video: videoEl,
+        src: videoUrl,
+        kind: 'walker',
+        priority: 0,
+        getPosition: (cam) => nearestRoutePoint(entry, cam, rankPos),
+        getPriority: () => ((entry.nearestPlaceholder || entry.nearestPastEnd) && videoBudget.maxPlaying < 3 ? 1 : 0),
+        isVisible: () => walkersVisible
+      });
+    }
 
     walkers.push({
       id: cfg.id,
@@ -252,17 +320,25 @@ export function createWalkerSystem(scene, activeVideos) {
     .then(r => r.ok ? r.json() : null)
     .then(data => {
       if (!data || !Array.isArray(data.walkers)) return;
-      data.walkers.forEach((w) => {
-        const assetUrl = safeMediaUrl(w.video || w.image);
-        if (!assetUrl) return;
-        fetch(assetUrl, { method: 'HEAD' })
-          .then(res => { if (res.ok) spawnWalker(w); })
-          .catch(() => {});
+      // Placeholders: an entry with "sets" appears only in those rooms; "defaultBrandOnly" keeps it out of other
+      // brands' showrooms. Checked once per clip; copies of a clip are spawned in list order after the check.
+      const wanted = data.walkers.filter((w) => {
+        if (Array.isArray(w.sets) && !w.sets.includes(activeSetId)) return false;
+        if (w.defaultBrandOnly && brandSlug !== 'anieze') return false;
+        return Boolean(safeMediaUrl(w.video || w.image));
+      });
+      const checks = new Map();
+      wanted.forEach((w) => {
+        const u = safeMediaUrl(w.video || w.image);
+        if (!checks.has(u)) checks.set(u, fetch(u, { method: 'HEAD' }).then((res) => res.ok).catch(() => false));
+      });
+      return Promise.all(wanted.map((w) => checks.get(safeMediaUrl(w.video || w.image)))).then((oks) => {
+        wanted.forEach((w, i) => { if (oks[i]) spawnWalker(w); });
       });
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => { if (budgetOn) videoBudget.release('walkers'); });
 
-  let walkersVisible = true;
   return {
     setVisible(visible) {
       walkersVisible = Boolean(visible);
@@ -273,8 +349,18 @@ export function createWalkerSystem(scene, activeVideos) {
     },
     update(t, camera) {
       walkers.forEach((w) => {
-        w.group.visible = walkersVisible;
-        if (!walkersVisible) return;
+        // With the budget on, a video walker shows only while its video plays (the budget decides when). Once it has
+        // shown, it stays up while playing: at each loop of the clip the browser reports "no frame yet" for ~0.2 s,
+        // which would make the model blink out every 6 s; the texture still holds the last frame.
+        let showing = true;
+        if (budgetOn && w.videoEl) {
+          const v = w.videoEl;
+          if (v.paused) shownSincePlay.delete(v);
+          else if (v.readyState >= 2) shownSincePlay.add(v);
+          showing = !v.paused && shownSincePlay.has(v);
+        }
+        w.group.visible = walkersVisible && showing;
+        if (!w.group.visible) return;
         if (w.videoEl) {
           if (isSteppedRender) {
             if (!w.videoEl.paused) w.videoEl.pause();
@@ -285,7 +371,7 @@ export function createWalkerSystem(scene, activeVideos) {
                 w.videoEl.currentTime = targetTime;
               }
             }
-          } else if (w.videoEl.paused && w.videoEl.readyState >= 2) {
+          } else if (!budgetOn && w.videoEl.paused && w.videoEl.readyState >= 2) {
             w.videoEl.play().catch(() => {});
           }
           if (w.videoTex && w.videoEl.readyState >= 2) {

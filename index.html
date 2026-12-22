@@ -6,24 +6,26 @@
   <title>ANIEZE — Interactive Atelier · Paris</title>
   <meta name="description" content="Explore ANIEZE's Paris Interactive Atelier featuring live NOMAD runway looks, 360° couture screens, and collectible drops." />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/logo-black.svg" />
-  <link rel="stylesheet" href="./src/styles.css?v=1.2" />
+  <link rel="stylesheet" href="./src/styles.css?v=1.3" />
   <script type="importmap">
     {
       "imports": {
         "three": "./assets/vendor/three.module.js",
         "three/addons/": "./assets/vendor/addons/",
-        "./src/admin-editor.js": "./src/admin-editor.js?v=1.2",
-        "./src/main.js": "./src/main.js?v=1.2",
-        "./src/onboarding.js": "./src/onboarding.js?v=1.2",
-        "./src/products.js": "./src/products.js?v=1.2",
-        "./src/safe.js": "./src/safe.js?v=1.2",
-        "./src/supabase-sync.js": "./src/supabase-sync.js?v=1.2",
-        "./src/walkers.js": "./src/walkers.js?v=1.2",
-        "./src/sets/index.js": "./src/sets/index.js?v=1.2",
-        "./src/sets/materials.js": "./src/sets/materials.js?v=1.2",
-        "./src/sets/paris_atelier.js": "./src/sets/paris_atelier.js?v=1.2",
-        "./src/sets/paris_courtyard.js": "./src/sets/paris_courtyard.js?v=1.2",
-        "./src/sets/paris_streetside.js": "./src/sets/paris_streetside.js?v=1.2"
+        "./src/admin-editor.js": "./src/admin-editor.js?v=1.3",
+        "./src/main.js": "./src/main.js?v=1.3",
+        "./src/onboarding.js": "./src/onboarding.js?v=1.3",
+        "./src/products.js": "./src/products.js?v=1.3",
+        "./src/safe.js": "./src/safe.js?v=1.3",
+        "./src/supabase-sync.js": "./src/supabase-sync.js?v=1.3",
+        "./src/video-budget.js": "./src/video-budget.js?v=1.3",
+        "./src/host.js": "./src/host.js?v=1.3",
+        "./src/walkers.js": "./src/walkers.js?v=1.3",
+        "./src/sets/index.js": "./src/sets/index.js?v=1.3",
+        "./src/sets/materials.js": "./src/sets/materials.js?v=1.3",
+        "./src/sets/paris_atelier.js": "./src/sets/paris_atelier.js?v=1.3",
+        "./src/sets/paris_courtyard.js": "./src/sets/paris_courtyard.js?v=1.3",
+        "./src/sets/paris_streetside.js": "./src/sets/paris_streetside.js?v=1.3"
       }
     }
   </script>
@@ -32,38 +34,66 @@
   <div id="canvas-wrap"></div>
   <div class="film-overlay"></div>
 
+  <!-- Phones: the logo while the room loads. The controls appear once they work (body.room-ready). -->
+  <div class="room-opening" id="room-opening" role="status" aria-label="Opening the Atelier" hidden>
+    <img src="./assets/brand/logo-light.svg" alt="" />
+  </div>
+
   <!-- Interactive HUD -->
   <header class="hud-top">
     <div class="brand-pill">
       <img id="brand-logo-top" src="./assets/brand/logo-black.svg" alt="ANIEZE" />
       <span class="divider"></span>
-      <span class="tag">Paris · Interactive Atelier</span>
+      <span class="tag">Paris · Street-Side</span>
     </div>
 
     <nav class="hud-center" aria-label="Showroom zones">
-      <button class="zone-btn active" data-zone="0">01 Atrium</button>
-      <button class="zone-btn" data-zone="1">02 Corridor</button>
-      <button class="zone-btn" data-zone="2">03 Vault</button>
+      <button class="zone-btn active" data-zone="0"><span class="zone-num">01 </span>Saint-Honoré</button>
+      <button class="zone-btn" data-zone="1"><span class="zone-num">02 </span>Haussmann</button>
+      <button class="zone-btn" data-zone="2"><span class="zone-num">03 </span>Soir</button>
     </nav>
 
     <div class="hud-right">
-      <button class="action-pill secondary" id="toggle-set" title="Switch 3D Environment Set">Set: Atelier</button>
-      <button class="icon-pill" id="toggle-audio" aria-label="Toggle ambient soundtrack" title="Soundtrack On/Off">
-        <span id="audio-icon">🔇</span>
+      <button class="action-pill secondary" id="toggle-set" title="Switch 3D Environment Set">Set: Paris Street-Side ⇄</button>
+      <button class="icon-pill" id="toggle-audio" aria-label="Toggle ambient soundtrack" aria-pressed="false" title="Soundtrack On/Off">
+        <span class="room-menu-sound-label" aria-hidden="true">Sound</span>
+        <span id="audio-icon" aria-hidden="true">🔇</span>
       </button>
-      <button class="progress-pill" id="open-lookbook" title="View your collected pieces">
+      <button class="progress-pill" id="open-lookbook" title="Open your Atelier Bag">
+        <svg class="mobile-bag-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M5 8h14l1 12H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/>
+        </svg>
         <span class="progress-text"><strong id="collected-count">0</strong> / <span id="collected-total">6</span> <span class="progress-word">collected</span></span>
         <span class="progress-bar-track"><span class="progress-bar-fill" id="progress-fill"></span></span>
       </button>
       <button class="action-pill" id="toggle-tour">Watch Film</button>
     </div>
-  </header>
 
-  <!-- Subtle first-visit onboarding gesture hint -->
-  <div class="onboard-hint" id="onboard-hint">
-    <span class="onboard-mobile">Drag to look · Move with joystick · Tap any piece</span>
-    <span class="onboard-desktop">WASD to walk · Drag to look · Click any display screen</span>
-  </div>
+    <button type="button" class="mobile-room-toggle" id="mobile-room-toggle" aria-controls="mobile-room-menu" aria-expanded="false" aria-label="Open room menu" hidden>
+      <svg class="room-menu-lines" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+        <path d="M4 6h16M4 12h16M4 18h16"/>
+      </svg>
+      <svg class="room-menu-x" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+        <path d="m6 6 12 12M18 6 6 18"/>
+      </svg>
+    </button>
+
+    <section class="mobile-room-menu" id="mobile-room-menu" aria-labelledby="mobile-room-menu-title" hidden>
+      <h2 id="mobile-room-menu-title">Room menu</h2>
+      <div id="mobile-room-zones"></div>
+      <div class="room-menu-actions" id="mobile-room-actions"></div>
+      <details class="room-menu-help">
+        <summary>How to move</summary>
+        <p>Use the joystick to walk. Drag to look around, pinch to zoom, and tap any display to see the piece. The arrows take you from piece to piece.</p>
+      </details>
+    </section>
+
+    <!-- Subtle first-visit onboarding gesture hint -->
+    <div class="onboard-hint" id="onboard-hint">
+      <span class="onboard-mobile">Drag to look · Pinch to zoom</span>
+      <span class="onboard-desktop">WASD to walk · Drag to look · Click any display screen</span>
+    </div>
+  </header>
 
   <!-- Mobile Virtual Thumb Joystick (touch & narrow screens) -->
   <div class="mobile-joystick" id="mobile-joystick" aria-label="Walk joystick">
@@ -116,24 +146,34 @@
   <!-- Product Inspection Drawer (Desktop side drawer / Mobile bottom sheet) -->
   <aside class="product-drawer" id="product-drawer" aria-hidden="true">
     <div class="drawer-grabber" aria-hidden="true"></div>
-    <div class="drawer-header">
-      <span class="drawer-index" id="drawer-index">Piece 01 · The Atrium</span>
-      <button class="drawer-close" id="drawer-close" aria-label="Close">✕</button>
+    <!-- Phones: this part scrolls and the shop button stays in view under it. Computers: no box of its own. -->
+    <div class="drawer-scroll" id="drawer-scroll">
+      <div class="drawer-header">
+        <span class="drawer-index" id="drawer-index">Piece 01</span>
+        <button class="drawer-close" id="drawer-close" aria-label="Close">✕</button>
+      </div>
+      <div class="drawer-photo-wrap">
+        <img id="drawer-img" src="" alt="" />
+        <button class="angle-toggle" id="angle-toggle">
+          <svg class="angle-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 11a8 8 0 0 0-14.3-4.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.3 4.3L20 15.5M20 20v-4.5h-4.5"/>
+          </svg>
+          <span class="angle-word">Switch angle</span>
+        </button>
+      </div>
+      <div class="drawer-title" id="drawer-title"></div>
+      <div class="drawer-meta">
+        <span class="drawer-price" id="drawer-price"></span>
+        <span class="drawer-material" id="drawer-material"></span>
+      </div>
+      <div class="drawer-collect" id="drawer-collect"></div>
+      <p class="drawer-story" id="drawer-story"></p>
+      <div class="drawer-share" id="drawer-share"></div>
     </div>
-    <div class="drawer-photo-wrap">
-      <img id="drawer-img" src="" alt="" />
-      <button class="angle-toggle" id="angle-toggle">Switch angle</button>
-    </div>
-    <div class="drawer-title" id="drawer-title"></div>
-    <div class="drawer-meta">
-      <span class="drawer-price" id="drawer-price"></span>
-      <span class="drawer-material" id="drawer-material"></span>
-    </div>
-    <p class="drawer-story" id="drawer-story"></p>
     <div class="drawer-actions">
       <button class="btn-collect" id="btn-collect">Collect piece (+1)</button>
       <a class="btn-shop" id="btn-shop" href="https://aniezeshop.com/" target="_blank" rel="noopener">Choose size on aniezeshop.com →</a>
-      <button class="action-pill secondary" id="btn-share-look" style="width:100%;font-size:12.5px;padding:10px 14px;">Copy direct link to this look</button>
+      <button class="action-pill secondary" id="btn-share-look">Copy direct link to this look</button>
     </div>
   </aside>
 
@@ -158,6 +198,40 @@
     </div>
   </div>
 
-  <script type="module" src="./src/main.js?v=1.2"></script>
+  <section class="room-unavailable" id="room-unavailable" aria-labelledby="room-unavailable-title" hidden>
+    <div class="room-unavailable-card">
+      <h1 id="room-unavailable-title" tabindex="-1">The 3D room couldn’t open.</h1>
+      <p>Try again or visit the shop.</p>
+      <button type="button" id="room-retry">Retry</button>
+      <a id="room-fallback-shop" href="https://aniezeshop.com/">Visit the ANIEZE shop</a>
+    </div>
+  </section>
+
+  <script type="module">
+    const params = new URLSearchParams(location.search);
+    const rendering = ['render', 'autoplay', 'clean'].some(key => params.get(key) === '1');
+    const failure = document.getElementById('room-unavailable');
+    const anieze = !params.get('brand') || params.get('brand').trim().toLowerCase() === 'anieze';
+    document.getElementById('room-opening').hidden = rendering || !anieze;
+    document.getElementById('room-retry').addEventListener('click', () => location.reload());
+    function showRoomFailure() {
+      if (rendering) return;
+      document.getElementById('room-fallback-shop').hidden = !anieze;
+      if (!anieze) failure.querySelector('p').textContent = 'Try again to enter the room.';
+      document.body.classList.add('room-start-failed');
+      for (const control of document.querySelectorAll('.hud-top, .hud-bottom, .mobile-joystick, .mobile-stepper, .product-drawer, .modal-backdrop, .host-ui')) {
+        control.inert = true;
+      }
+      failure.hidden = false;
+      document.getElementById('room-unavailable-title').focus();
+    }
+    import('./src/main.js?v=1.3').then(() => {
+      document.body.classList.add('room-ready');
+      document.querySelector('#canvas-wrap canvas')?.addEventListener('webglcontextlost', showRoomFailure, { once: true });
+    }).catch(error => {
+      if (rendering) console.error(error);
+      else showRoomFailure();
+    });
+  </script>
 </body>
 </html>

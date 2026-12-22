@@ -5,7 +5,7 @@ export const DEFAULT_LAYOUT_SLOTS = [
   { position: [-3.4, 0, -1.5], rotationY: 0.55, zone: 'The Craft Corridor', isHero: false },
   { position: [3.4, 0, -4.5], rotationY: -0.55, zone: 'The Craft Corridor', isHero: false },
   { position: [-3.5, 0, -16.5], rotationY: 0.48, zone: 'The Runway Vault', isHero: false },
-  { position: [0, 0.25, -24.0], rotationY: 0, zone: 'The Runway Vault', isHero: true }
+  { position: [3.6, 0, -20.8], rotationY: -0.48, zone: 'The Runway Vault', isHero: true }
 ];
 
 /**
@@ -136,8 +136,8 @@ export const ANIEZE_PRODUCTS = [
     url: 'https://aniezeshop.com/products/elara-leather-trench-100-lambskin',
     frontImg: 'assets/products/web/elara_front.jpg',
     altImg: 'assets/products/web/elara_alt.jpg',
-    position: [0, 0.25, -24.0],
-    rotationY: 0,
+    position: [3.6, 0, -20.8],
+    rotationY: -0.48,
     accent: '#CF8C52'
   }
 ];

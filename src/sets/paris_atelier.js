@@ -108,8 +108,8 @@ export function buildParisAtelier(scene, { isMobile, mats, gltfLoader, sculptura
   loadCoutureBusts(scene, gltfLoader, [
     { x: -4.7, z: 15.2, rotY: 0.45, dark: false },
     { x: 4.7,  z: 15.2, rotY: -0.45, dark: false },
-    { x: -4.3, z: -21.8, rotY: 0.5, dark: true },
-    { x: 4.3,  z: -21.8, rotY: -0.5, dark: true }
+    { x: -5.1, z: -24.4, rotY: 0.45, dark: true },
+    { x: 5.1,  z: -24.4, rotY: -0.45, dark: true }
   ], mats, sculpturalForms);
 
   // Bronze garment rails

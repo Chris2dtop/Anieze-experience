@@ -167,7 +167,7 @@ const CURATED_PRESETS = {
   }
 };
 
-export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculpturalForms }) {
+export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculpturalForms, videoBudget = null }) {
   scene.background = new THREE.Color('#d29a6c');
   scene.fog = new THREE.FogExp2('#d09b6e', 0.0048);
   scene.environmentIntensity = 0.65;
@@ -348,20 +348,40 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
   wideScreen.position.set(0, wallY, -30.79);
   scene.add(wideScreen);
 
+  // A2: with the shared video budget on, the wall loads and plays only when the visitor comes near (the budget is
+  // the only code that plays it). Until then it shows a still frame of the same film (73 KB; Chris, 9 Dec), dark
+  // only for the moment before that picture arrives.
+  const WALL_VIDEO_URL = './assets/videos/courtyard_wall_wide.mp4';
+  const WALL_POSTER_URL = './assets/videos/courtyard_wall_wide_poster.jpg';
+  const wallBudgetOn = Boolean(videoBudget && videoBudget.enabled);
+  let wallVideoShown = false;
+  if (wallBudgetOn) {
+    wideScreenMat.emissive.set('#000000');
+    texLoader.load(WALL_POSTER_URL, (posterTex) => {
+      if (wallVideoShown) { posterTex.dispose(); return; }
+      posterTex.colorSpace = THREE.SRGBColorSpace;
+      wideScreenMat.map = posterTex;
+      wideScreenMat.emissiveMap = posterTex;
+      wideScreenMat.color.set('#ffffff');
+      wideScreenMat.emissive.set('#ffffff');
+      wideScreenMat.needsUpdate = true;
+    }, undefined, () => {});
+  }
   const wallVideo = document.createElement('video');
-  wallVideo.src = './assets/videos/courtyard_wall_wide.mp4';
+  if (!wallBudgetOn) wallVideo.src = WALL_VIDEO_URL;
   wallVideo.loop = true;
   wallVideo.muted = true;
   wallVideo.defaultMuted = true;
-  wallVideo.autoplay = true;
+  wallVideo.autoplay = !wallBudgetOn;
   wallVideo.playsInline = true;
   wallVideo.setAttribute('playsinline', '');
   wallVideo.setAttribute('webkit-playsinline', '');
   wallVideo.setAttribute('muted', '');
   wallVideo.crossOrigin = 'anonymous';
-  wallVideo.preload = 'auto';
+  wallVideo.preload = wallBudgetOn ? 'none' : 'auto';
   wallVideo.addEventListener('canplay', () => {
-    wallVideo.play().catch(() => {});
+    if (!wallBudgetOn) wallVideo.play().catch(() => {});
+    wallVideoShown = true;
     const vTex = new THREE.VideoTexture(wallVideo);
     vTex.colorSpace = THREE.SRGBColorSpace;
     vTex.minFilter = THREE.LinearFilter;
@@ -369,11 +389,22 @@ export function buildParisCourtyard(scene, { isMobile, mats, gltfLoader, sculptu
     wideScreenMat.map = vTex;
     wideScreenMat.emissiveMap = vTex;
     wideScreenMat.color.set('#ffffff');
+    wideScreenMat.emissive.set('#ffffff');
     wideScreenMat.needsUpdate = true;
   }, { once: true });
-  wallVideo.load();
-  window.addEventListener('touchstart', () => { if (wallVideo.paused) wallVideo.play().catch(() => {}); }, { passive: true });
-  window.addEventListener('pointerdown', () => { if (wallVideo.paused) wallVideo.play().catch(() => {}); }, { passive: true });
+  if (wallBudgetOn) {
+    const wallPos = wideScreen.position.clone();
+    videoBudget.register('courtyard-wall', {
+      video: wallVideo,
+      src: WALL_VIDEO_URL,
+      kind: 'wall',
+      getPosition: () => wallPos
+    });
+  } else {
+    wallVideo.load();
+    window.addEventListener('touchstart', () => { if (wallVideo.paused) wallVideo.play().catch(() => {}); }, { passive: true });
+    window.addEventListener('pointerdown', () => { if (wallVideo.paused) wallVideo.play().catch(() => {}); }, { passive: true });
+  }
 
   // v1.1 Real-Photo Alpha-Cutout Botanical Planter Urns (replaces CGI dodecahedrons)
   const oliveTex = texLoader.load('./assets/decor/botanical_olive.png');
