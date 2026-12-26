@@ -25,6 +25,19 @@ const IS_MOBILE_UA = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) 
 if (IS_RENDER || CLEAN_SHOT) document.body.classList.add('render-mode');
 if (params.get('vertical') === '1') document.body.classList.add('vertical-render');
 
+// ANIEZE's screens wait on the first frame of their own film. The white studio photo looked like a blank board from
+// across the room; it stays the picture in the piece's sheet and the bag. A new film needs a new frame here.
+const FILM_FIRST_FRAMES = BRAND_SLUG !== 'anieze' ? {} : {
+  'shiny-jagaban': 'assets/videos/stills/jagaban.jpg',
+  'nkisi-trench': 'assets/videos/stills/nkisi.jpg',
+  'nomad-look-15': 'assets/videos/stills/nomad15.jpg',
+  'nomad-look-21': 'assets/videos/stills/nomad21.jpg',
+  'nomad-look-23': 'assets/videos/stills/nomad23.jpg',
+  'elara-trench': 'assets/videos/stills/elara.jpg'
+};
+// They are what a visitor looks at first. Asked for here, they arrive while the room is being built; its other pictures start after that.
+for (const href of Object.values(FILM_FIRST_FRAMES)) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'image', crossOrigin: 'anonymous', href }));
+
 const HEX_COLOR_RE = /^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6})$/;
 function validHex(val, fallback = null) {
   return typeof val === 'string' && HEX_COLOR_RE.test(val.trim()) ? val.trim() : fallback;
@@ -184,8 +197,13 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#0f0a08');
 scene.fog = new THREE.FogExp2('#130d0a', 0.022);
 
+// The reflections come from a small bright studio (lightRoom). Its graphics programs are prepared while the room is being built.
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.05).texture;
+const studio = new RoomEnvironment();
+renderer.setRenderTarget(new THREE.WebGLCubeRenderTarget(16, { type: THREE.HalfFloatType }));
+renderer.compile(studio, new THREE.PerspectiveCamera());
+renderer.setRenderTarget(null);
+function lightRoom() { scene.environment = pmrem.fromScene(studio, 0.05).texture; }
 scene.environmentIntensity = 0.26;
 
 function getAdaptiveFov() {
@@ -295,7 +313,9 @@ document.querySelectorAll('.zone-btn').forEach((btn) => {
 // ---------------------------------------------------------------------------
 // 4. Real Product Display Screens (Dynamic Multi-Tenant + Living Video Loops)
 // ---------------------------------------------------------------------------
-const texLoader = new THREE.TextureLoader();
+const imageLoader = new THREE.ImageLoader();
+// Everything asked for on arrival is in. What nobody sees at first (the backs of the displays) waits for this.
+const arrived = new Promise((go) => { THREE.DefaultLoadingManager.onLoad = go; setTimeout(go, 12000); });
 const interactables = [];
 const productNodes = new Map();
 const activeCatalog = [];
@@ -432,28 +452,18 @@ function getEditorialFallbackDataUrl(prod, sideLabel = 'LOOK') {
   return url;
 }
 
-// ANIEZE's screens wait on the first frame of their own film. The white studio photo looked like a blank board from
-// across the room; it stays the picture in the piece's sheet and the bag. A new film needs a new frame here.
-const FILM_FIRST_FRAMES = BRAND_SLUG !== 'anieze' ? {} : {
-  'shiny-jagaban': 'assets/videos/stills/jagaban.jpg',
-  'nkisi-trench': 'assets/videos/stills/nkisi.jpg',
-  'nomad-look-15': 'assets/videos/stills/nomad15.jpg',
-  'nomad-look-21': 'assets/videos/stills/nomad21.jpg',
-  'nomad-look-23': 'assets/videos/stills/nomad23.jpg',
-  'elara-trench': 'assets/videos/stills/elara.jpg'
-};
-
 // photoUrl: the piece's photo when url is a film frame; it takes the screen if the frame is missing.
-function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures, photoUrl = '') {
+function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures, photoUrl = '', after = null) {
   const cleanUrl = safeMediaUrl(url, '');
   if (!cleanUrl) {
     const fb = createEditorialFallbackTex(prod, sideLabel);
     ownedTextures.push(fb);
     return fb;
   }
-  const tex = texLoader.load(
+  const tex = new THREE.Texture();
+  const load = () => imageLoader.load(
     cleanUrl,
-    undefined,
+    (image) => { tex.image = image; tex.needsUpdate = true; },
     undefined,
     () => {
       const fb = photoUrl
@@ -471,6 +481,8 @@ function loadProductTexWithFallback(url, mat, prod, sideLabel, ownedTextures, ph
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   ownedTextures.push(tex);
+  if (after) after.then(() => { if (mat.map === tex && !mat._disposed) load(); }); // not when the piece has changed or gone
+  else load();
   return tex;
 }
 
@@ -697,7 +709,7 @@ function spawnMonolithNode(prod, idx, total) {
     fog: false,
     toneMapped: false
   });
-  const altTex = loadProductTexWithFallback(prod.altImg, backMat, prod, 'DETAIL', ownedTextures);
+  const altTex = loadProductTexWithFallback(prod.altImg, backMat, prod, 'DETAIL', ownedTextures, '', arrived);
   backMat.map = altTex;
   backMat.emissiveMap = altTex;
   ownedMats.push(backMat);
@@ -710,23 +722,6 @@ function spawnMonolithNode(prod, idx, total) {
   backPlane.userData = { productId: prod.id };
   frameGroup.add(backPlane);
   interactables.push(backPlane);
-
-  const isCollected = collectedSet.has(prod.id);
-  const beaconMat = new THREE.MeshStandardMaterial({
-    color: isCollected ? '#f4f2f3' : (BRAND_SLUG === 'anieze' ? '#cf8c52' : accentHex),
-    emissive: isCollected ? '#ffffff' : (BRAND_SLUG === 'anieze' ? '#b85024' : accentHex),
-    emissiveIntensity: isCollected ? 1.2 : 2.6,
-    roughness: 0.2,
-    metalness: 0.3
-  });
-  ownedMats.push(beaconMat);
-  const beaconGeo = new THREE.OctahedronGeometry(0.11, 0);
-  ownedGeos.push(beaconGeo);
-  const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-  beacon.position.set(frameW / 2 + 0.24, frameH / 2 - 0.12, 0.1);
-  beacon.userData = { productId: prod.id };
-  frameGroup.add(beacon);
-  interactables.push(beacon);
 
   group.add(frameGroup);
 
@@ -744,8 +739,6 @@ function spawnMonolithNode(prod, idx, total) {
     frameGroup,
     frontMat,
     backMat,
-    beacon,
-    beaconMat,
     spotLight,
     ownedGeos,
     ownedMats,
@@ -1173,7 +1166,9 @@ if (elOnboard) { // computers only
   window.addEventListener('keydown', dismissOnboard, { passive: true, once: true });
 }
 
-const ambientAudio = new Audio('./assets/audio/tech_house_vibes.mp3');
+const ambientAudio = new Audio();
+ambientAudio.preload = 'none'; // 3 MB: it comes when the visitor asks for sound
+ambientAudio.src = './assets/audio/tech_house_vibes.mp3';
 ambientAudio.loop = true;
 ambientAudio.volume = 0.35;
 
@@ -1354,8 +1349,14 @@ function updateProgressUI() {
     elModalTitle.textContent = `Discover all ${visibleProds.length} pieces to unlock the drop`;
     if (elVipBanner) elVipBanner.classList.remove('show');
   }
-  renderLookbookGrid();
+  if (elModal.classList.contains('open')) renderLookbookGrid();
 }
+
+function openBag() {
+  renderLookbookGrid();
+  elModal.classList.add('open');
+}
+arrived.then(renderLookbookGrid); // its photos come once the room is in (asked for together with the shop windows, they were fetched twice)
 
 function renderLookbookGrid() {
   const visibleProds = getVisibleProducts();
@@ -1549,12 +1550,6 @@ elBtnCollect.addEventListener('click', () => {
   if (!activeProductId) return;
   collectedSet.add(activeProductId);
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(collectedSet))); } catch {}
-  const node = productNodes.get(activeProductId);
-  if (node) {
-    node.beaconMat.color.set('#f4f2f3');
-    node.beaconMat.emissive.set('#ffffff');
-    node.beaconMat.emissiveIntensity = 1.2;
-  }
   elBtnCollect.textContent = 'Collected in your Atelier Bag ✓';
   elBtnCollect.classList.add('collected');
   updateProgressUI();
@@ -1567,11 +1562,11 @@ elBtnCollect.addEventListener('click', () => {
   const visibleProds = getVisibleProducts();
   const collectedCount = visibleProds.filter(p => collectedSet.has(p.id)).length;
   if (visibleProds.length > 0 && collectedCount === visibleProds.length) {
-    setTimeout(() => elModal.classList.add('open'), 450);
+    setTimeout(openBag, 450);
   }
 });
 
-document.getElementById('open-lookbook').addEventListener('click', () => elModal.classList.add('open'));
+document.getElementById('open-lookbook').addEventListener('click', openBag);
 document.getElementById('modal-close').addEventListener('click', () => elModal.classList.remove('open'));
 elModal.addEventListener('click', (e) => { if (e.target === elModal) elModal.classList.remove('open'); });
 
@@ -1895,7 +1890,7 @@ const brandContextDone = fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: ac
   window.__supabaseConnected = connected;
   if (brand) {
     applyBrandIdentity(brand);
-    activeSet.updateBrandSign?.({
+    if (activeBrand.slug !== 'anieze') activeSet.updateBrandSign?.({ // ANIEZE's own sign is up already: painting it again showed plain letters for a moment
       slug: activeBrand.slug,
       name: activeBrand.name,
       tagline: activeBrand.tagline,
@@ -1993,7 +1988,7 @@ const brandContextDone = fetchBrandContext(BRAND_SLUG, activeSet.id, { decor: ac
           const safeAlt = safeMediaUrl(row.alt_img, '');
           if (safeAlt && safeAlt !== node.prod.altImg) {
             node.prod.altImg = safeAlt;
-            const nextAltTex = loadProductTexWithFallback(safeAlt, node.backMat, node.prod, 'DETAIL', node.ownedTextures);
+            const nextAltTex = loadProductTexWithFallback(safeAlt, node.backMat, node.prod, 'DETAIL', node.ownedTextures, '', arrived);
             node.backMat.map = nextAltTex;
             node.backMat.emissiveMap = nextAltTex;
             node.backMat.needsUpdate = true;
@@ -2063,8 +2058,6 @@ function updateSceneAtTime(t) {
   let idx = 0;
   productNodes.forEach((node) => {
     node.frameGroup.position.y = node.baseY + Math.sin(t * 1.15 + idx * 1.1) * 0.024;
-    node.beacon.rotation.y = t * 1.4 + idx;
-    node.beacon.rotation.x = Math.sin(t * 0.9 + idx) * 0.35;
     idx++;
   });
   sculpturalForms.forEach((b, bi) => {
@@ -2232,9 +2225,23 @@ function animate() {
   renderer.render(scene, camera);
 }
 
-if (IS_RENDER && !IS_AUTOPLAY) {
-  updateSceneAtTime(0);
-  renderer.render(scene, camera);
-} else {
+// A phone's first visit has some 20 graphics programs to prepare (it keeps them for the next one). The first frame would wait
+// for them one by one, 3 s on a Mac. So: ask for all of them at once, and draw when they are ready.
+async function openRoom() {
+  lightRoom();
+  renderer.compile(scene, camera);
+  const asked = performance.now();
+  while (performance.now() - asked < 5000 && !renderer.info.programs.every((program) => program.isReady())) await new Promise((go) => setTimeout(go, 16));
+  if (roomGraphicsLost) throw new Error('The graphics were lost while the room opened');
   animate();
 }
+
+if (IS_RENDER) {
+  lightRoom();
+  if (IS_AUTOPLAY) animate();
+  else {
+    updateSceneAtTime(0);
+    renderer.render(scene, camera);
+  }
+}
+export const roomOpen = IS_RENDER ? Promise.resolve() : openRoom(); // index.html shows the room when it is drawn

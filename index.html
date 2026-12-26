@@ -17,29 +17,63 @@
   <meta property="og:image:alt" content="The ANIEZE street in Paris at dusk, with looks on tall screens along both sides" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" type="image/svg+xml" href="./assets/brand/logo-black.svg" />
-  <link rel="stylesheet" href="./src/styles.css?v=1.5" />
+  <script>
+    // A phone that arrives on the street sees it at once, as a picture, while the room is being built behind it
+    // (.street-first in styles.css). Not for a piece link, another room or another brand: they start elsewhere.
+    {
+      const q = new URLSearchParams(location.search), said = (key) => (q.get(key) || '').trim().toLowerCase();
+      if (['', 'anieze'].includes(said('brand')) && ['', 'streetside'].includes(said('set')) && !said('look')
+        && matchMedia('(orientation: portrait) and (max-width: 820px), (orientation: portrait) and (pointer: coarse)').matches) {
+        document.documentElement.classList.add('street-first');
+        document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'image', fetchPriority: 'high', href: './assets/brand/opening-street.webp' }));
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="./src/styles.css?v=1.6" />
   <script type="importmap">
     {
       "imports": {
         "three": "./assets/vendor/three.module.js",
         "three/addons/": "./assets/vendor/addons/",
-        "./src/admin-editor.js": "./src/admin-editor.js?v=1.5",
-        "./src/main.js": "./src/main.js?v=1.5",
-        "./src/onboarding.js": "./src/onboarding.js?v=1.5",
-        "./src/products.js": "./src/products.js?v=1.5",
-        "./src/safe.js": "./src/safe.js?v=1.5",
-        "./src/supabase-sync.js": "./src/supabase-sync.js?v=1.5",
-        "./src/video-budget.js": "./src/video-budget.js?v=1.5",
-        "./src/host.js": "./src/host.js?v=1.5",
-        "./src/walkers.js": "./src/walkers.js?v=1.5",
-        "./src/sets/index.js": "./src/sets/index.js?v=1.5",
-        "./src/sets/materials.js": "./src/sets/materials.js?v=1.5",
-        "./src/sets/paris_atelier.js": "./src/sets/paris_atelier.js?v=1.5",
-        "./src/sets/paris_courtyard.js": "./src/sets/paris_courtyard.js?v=1.5",
-        "./src/sets/paris_streetside.js": "./src/sets/paris_streetside.js?v=1.5"
+        "./src/admin-editor.js": "./src/admin-editor.js?v=1.6",
+        "./src/main.js": "./src/main.js?v=1.6",
+        "./src/onboarding.js": "./src/onboarding.js?v=1.6",
+        "./src/products.js": "./src/products.js?v=1.6",
+        "./src/safe.js": "./src/safe.js?v=1.6",
+        "./src/supabase-sync.js": "./src/supabase-sync.js?v=1.6",
+        "./src/video-budget.js": "./src/video-budget.js?v=1.6",
+        "./src/host.js": "./src/host.js?v=1.6",
+        "./src/walkers.js": "./src/walkers.js?v=1.6",
+        "./src/sets/index.js": "./src/sets/index.js?v=1.6",
+        "./src/sets/materials.js": "./src/sets/materials.js?v=1.6",
+        "./src/sets/paris_atelier.js": "./src/sets/paris_atelier.js?v=1.6",
+        "./src/sets/paris_courtyard.js": "./src/sets/paris_courtyard.js?v=1.6",
+        "./src/sets/paris_streetside.js": "./src/sets/paris_streetside.js?v=1.6"
       }
     }
   </script>
+  <!-- Every script of the room, asked for at once: found one inside another they came in four rounds, the largest last.
+       Same addresses as above, labels included, or a file is fetched twice.
+       Low: the opening picture and the logo go first. On slow 3G they waited behind the scripts, 2.5 s instead of 0.5. -->
+  <link rel="modulepreload" fetchpriority="low" href="./assets/vendor/three.module.js" />
+  <link rel="modulepreload" fetchpriority="low" href="./assets/vendor/three.core.js" />
+  <link rel="modulepreload" fetchpriority="low" href="./assets/vendor/addons/environments/RoomEnvironment.js" />
+  <link rel="modulepreload" fetchpriority="low" href="./assets/vendor/addons/loaders/GLTFLoader.js" />
+  <link rel="modulepreload" fetchpriority="low" href="./assets/vendor/addons/utils/BufferGeometryUtils.js" />
+  <link rel="modulepreload" fetchpriority="low" href="./assets/vendor/addons/utils/SkeletonUtils.js" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/main.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/admin-editor.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/host.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/products.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/safe.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/supabase-sync.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/video-budget.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/walkers.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/sets/index.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/sets/materials.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/sets/paris_atelier.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/sets/paris_courtyard.js?v=1.6" />
+  <link rel="modulepreload" fetchpriority="low" href="./src/sets/paris_streetside.js?v=1.6" />
 </head>
 <body>
   <div id="canvas-wrap"></div>
@@ -47,7 +81,7 @@
 
   <!-- Phones: the logo while the room loads. The controls appear once they work (body.room-ready). -->
   <div class="room-opening" id="room-opening" role="status" aria-label="Opening the Atelier" hidden>
-    <img src="./assets/brand/logo-light.svg" alt="" />
+    <img fetchpriority="high" src="./assets/brand/logo-light.svg" alt="" />
   </div>
 
   <!-- Interactive HUD -->
@@ -246,7 +280,7 @@
       failure.hidden = false;
       document.getElementById('room-unavailable-title').focus();
     }
-    import('./src/main.js?v=1.5').then(() => {
+    import('./src/main.js?v=1.6').then(({ roomOpen }) => roomOpen).then(() => {
       document.body.classList.add('room-ready');
       document.querySelector('#canvas-wrap canvas')?.addEventListener('webglcontextlost', showRoomFailure, { once: true });
     }).catch(error => {
